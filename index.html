@@ -425,15 +425,15 @@ $('exitRace').onclick=()=>{
  menu();
 };
 const classicHelp=$('msg').innerHTML;
-const bestKey=()=> 'nd-rush-v1-'+course+'-'+meta.eq.ship;
+const bestKey=()=> 'nd-rush-v2-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
 function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
 function menu(){
- $('mode').textContent=rush?'Rush  /  60s':'Classic  /  Endless';
+ $('mode').textContent=rush?'Rush 2  /  60s':'Classic  /  Endless';
  $('course').hidden=!rush;
  $('course').textContent=courses[course]+'  ›';
  $('ttl').textContent='Neon Drift';
- $('msg').innerHTML=rush?'Follow the <b>gold courier</b> for one second. Push up on the stick or hold W to pass.<br>Strafe through turns. Shield against green attackers. Pass unshielded to score.':classicHelp;
+ $('msg').innerHTML=rush?'Strafe in the <b>gold trail</b> for 2.5s. Wait for GO, then push up or hold W to pass.<br>Chain passes to score. Trail shaves pay extra on a pass. Shields interrupt drafting.':classicHelp;
  $('sum').style.display='none';
  $('go').textContent=rush?'Launch Rush':'Launch';
  $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
@@ -448,7 +448,7 @@ $('course').onclick=()=>{course=(course+1)%3;menu()};
 function resetRush(){
  seed=193+course;spawnIndex=0;
  $('exitRace').hidden=true;
- run={nextAttack:13,points:0,chain:0,peak:0,until:0,leg:-1,passes:0,locks:0,drift:0,bonus:0,line:'',show:0,shaves:0};
+ run={nextAttack:13,points:0,chain:0,peak:0,leg:-1,passes:0,locks:0,drift:0,bonus:0,line:'',show:0,shaves:0};
  gold.visible=false;
  $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
@@ -473,12 +473,30 @@ function field(o,init){
  if(course===1&&!attack){o.p.x=P.x+(i%2?1:-1)*(size+10+sample()*26);o.p.y=P.y+Math.sin(a)*44;}
  if(attack)o.v.subVectors(P,o.p).normalize().multiplyScalar(minLevelSpd);
 }
+// Only completed passes build the streak. Open-field points are bounded
+// independently of object density, framerate, and collision recycling.
+const HOLD=2.5, WINDOW=2.4;
 function award(label,n){
  if(pt>0)return;
- run.chain=time<run.until?Math.min(5,run.chain+1):1;
- run.peak=Math.max(run.peak,run.chain);run.until=time+4;
- run.points+=n*run.chain;if(label!=='Close shave'||time>=run.show){run.line=label+' +'+n*run.chain;run.show=time+1;}
+ run.points+=n;
+ run.line=label+' +'+n;run.show=time+.85;
  if(AC)osc('sine',330*Math.pow(2,run.chain/5),AC.currentTime,.18,.11,sfxBus);
+}
+function shave(){
+ if(pt>0)return;
+ run.shaves++;
+ if(drafting&&!run.done&&run.styleCount<3){
+  run.styleCount++;
+  run.bank+=run.drift>=1?200:150;
+ }else if(run.free<3){
+  run.free++;run.points+=20;
+ }
+}
+function pass(){
+ run.passes++;run.passed=true;run.chain++;
+ run.peak=Math.max(run.peak,run.chain);
+ award('Pass',1000+250*Math.min(2,run.chain-1)+run.bank);
+ run.bank=0;
 }
 function lane(z){
  const u=Math.max(0,(run.originZ-z)/58);
@@ -487,25 +505,47 @@ function lane(z){
 function chase(dt){
  const leg=Math.floor(time/12);
  if(leg!==run.leg){
-  Object.assign(run,{leg,x:P.x,y:P.y,z:P.z-31,originZ:P.z-31,held:0,locked:false,done:false,bonus:0});
+  if(!run.passed)run.chain=0;
+  Object.assign(run,{leg,x:P.x,y:P.y,z:P.z-26,originZ:P.z-26,held:0,locked:false,done:false,bonus:0,
+   free:0,bank:0,styleCount:0,passed:false,away:0,deadline:0,qualified:false,show:0});
  }
  run.drift=driftFactor>.35?run.drift+dt:0;
- if(time>=run.until)run.chain=0;
  const gap=P.z-run.z,dx=P.x-lane(P.z),dy=P.y-run.y;
  const near=Math.hypot(dx,dy);
  const slope=(lane(P.z-1)-lane(P.z+1))*.5;
  const aligned=(F.x*slope-F.z)/Math.hypot(1,slope)>.92;
- drafting=!run.done&&gap>2&&gap<39&&near<4.2&&aligned;
- run.bonus=drafting?9*Math.min(1,Math.max(0,(gap-9)/13)):0;
- run.held=drafting&&pt<=0?run.held+dt:0;
- if(!run.locked&&run.held>=1){run.locked=true;run.locks++;award('Draft ↑ Thrust',150)}
- if(!run.done&&gap<=0){
-  run.done=true;
-  if(run.locked&&near<9&&aligned&&pt<=0){run.passes++;award('Overtake',350)}
-  else {run.line=pt>0?'Shield blocked points':!run.locked?'Draft for 1s first':'Pass closer';run.show=time+1}
+ const onLine=near<3.7&&aligned&&pt<=0;
+ drafting=!run.done&&gap>2&&gap<39&&onLine;
+ // Coasting in the wake settles the pilot about 20 units behind the ship.
+ // Outside it, the courier pulls away unless the pilot adds thrust.
+ const pace=minLevelSpd*1.48;
+ run.bonus=drafting?Math.max(0,pace-minLevelSpd+(gap-20)*.72):0;
+ if(!run.done){
+  run.away=drafting?0:run.away+dt;
+  if(pt>0||(run.locked&&(time>=run.deadline||near>6||!aligned||gap>=39))||
+     (!run.locked&&run.away>.20)){
+   run.locked=false;run.held=0;run.bank=0;run.styleCount=0;
+  }
+  if(!run.locked&&drafting){
+   run.held+=dt;
+   if(run.held+1e-8>=HOLD){
+    run.locked=true;run.deadline=time+WINDOW;
+    if(!run.qualified){run.qualified=true;run.locks++}
+   }
+  }
+  if(gap<=0){
+   run.done=true;
+   if(run.locked&&near<4.5&&aligned&&pt<=0)pass();
+   else {
+    run.chain=0;run.bank=0;
+    run.line=pt>0?'Shield blocked pass':!run.locked?'Too early · Wait for GO':'Pass closer';
+    run.show=time+1.35;
+   }
+  }
  }
- run.z-=(minLevelSpd+2)*dt;
- gold.visible=gap>-15&&gap<135;
+ run.z-=pace*dt;
+ if(!run.done)run.z=Math.max(run.z,P.z-70);
+ gold.visible=gap>-15&&gap<210;
  const z=run.z;
  craft.position.set(lane(z),run.y,z);
  craft.rotation.y=-Math.atan((lane(z-1)-lane(z+1))*.5);
@@ -514,6 +554,7 @@ function chase(dt){
  for(const {m,side} of ribbons){
   const p=m.geometry.attributes.position;
   m.material.opacity=drafting?.94:.53;
+  m.material.color.setHex(run.locked?0x50ffbb:0xffb000);
   m.visible=!run.done;
   for(let i=0;i<=32;i++){
    const zz=z+2.18+i*1.15,w=(drafting?.31:.17)*(1-i/32);
@@ -526,9 +567,19 @@ function chase(dt){
   }
   p.needsUpdate=true;
  }
- const cue=run.done?'Next ship in '+Math.ceil(12-time%12)+'s':gap>39?'Thrust to catch up':near>4.2&&!run.locked?(Math.abs(dy)>4?(dy>0?'Steer down ↓':'Steer up ↑'):(dx>0?'← Strafe left':'Strafe right →')):run.locked?(near>=8?'Move closer':'Thrust to pass ↑'):'Hold the trail';
- $('race').innerHTML='<strong>'+run.points+' pts　×'+Math.max(1,run.chain)+'</strong><br>'+(time<run.show?run.line:leg===4&&run.done?'Finish the run':cue);
- $('meter').style.transform='scaleX('+Math.max(0,(run.until-time)/4)+')';
+ const steer=Math.abs(dy)>3.7?(dy>0?'Steer down ↓':'Steer up ↑'):(dx>0?'← Strafe left':'Strafe right →');
+ const cue=run.done?(leg===4?'Finish the run':'Next ship in '+Math.ceil(12-time%12)+'s'):
+  pt>0?'Shield active':gap>=39?'Thrust to catch up':!aligned?'Turn toward trail':near>=3.7?steer:
+  run.locked?'GO ↑ Thrust · '+(run.deadline-time).toFixed(1)+'s':gap<12?'Ease off thrust':'Draft '+run.held.toFixed(1)+' / 2.5s';
+ const progress=run.done?0:run.locked?(run.deadline-time)/WINDOW:run.held/HOLD;
+ const status=run.points+' pts · '+run.passes+'/5'+(run.bank?' · +'+run.bank+' pending':'');
+ const line=time<run.show?run.line:cue;
+ if(status!==run.status||line!==run.cue){
+  $('race').innerHTML='<strong>'+status+'</strong><br>'+line;
+  run.status=status;run.cue=line;
+ }
+ $('meter').style.transform='scaleX('+Math.max(0,Math.min(1,progress))+')';
+ $('meter').style.background=run.locked?'#58ffab':'#ffb442';
 }
 function finishRush(clear){
  state='over';gold.visible=false;drafting=false;
@@ -540,7 +591,7 @@ function finishRush(clear){
  $('ttl').textContent=clear?'Finish line':'Hull breached';
  $('msg').innerHTML='<b>'+run.points+' pts</b> · '+medal(run.points)+' · '+(high>prev?'New best':(high-run.points+1)+' to beat best')+'<br>'+time.toFixed(1)+'s '+(clear?'· Finish +500':'· Score banked');
  $('sum').style.display='grid';
- $('sum').innerHTML=[['Drafts',run.locks],['Overtakes',run.passes],['Close shaves',run.shaves],['Best chain','×'+run.peak]].map(([label,v])=>'<div class="sum-box"><span>'+label+'</span><b>'+v+'</b></div>').join('');
+ $('sum').innerHTML=[['Drafts',run.locks],['Overtakes',run.passes],['Close shaves',run.shaves],['Best pass streak',run.peak]].map(([label,v])=>'<div class="sum-box"><span>'+label+'</span><b>'+v+'</b></div>').join('');
  $('rank').textContent=high>=7000?'Gold plume unlocked · Cycle Plume':'Silver 3,500  ·  Gold 7,000';
  $('go').textContent='Retry';$('modes').hidden=false;
  $('resumeBtn').style.display='none';
@@ -870,7 +921,7 @@ function update(dt){
    }
   }else if(state==='play'&&d2Now<rr*rr){crash();return;}
   else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)&&(!rush||o.p.z>=P.z)){
-   if(rush&&pt<=0){run.shaves++;award(run.drift>=1?'Drift pass':'Close shave',run.drift>=1?200:100)}
+   if(rush&&pt<=0){shave()}
    o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);
    if(pcool>0&&shaveCD<=0){
     const trim=Math.min(1.2+driftFactor*1.8,shaveBudget);
