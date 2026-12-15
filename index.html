@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Neon Drift</title>
+<title>Neon Drift · Courier Rush</title>
 <style>
 :root{--bg:#05010f;--cyan:#00f0ff;--pink:#ff2d95;--ink:#e8f6ff;color-scheme:dark;
 --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
@@ -72,6 +72,19 @@ button:active{background:rgba(0,240,255,.3)}
 .ach-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink))}
 .ach-item.done .ach-bar i{background:#39ff88}
 @media (max-height:430px){.card{padding:14px 20px}.card h1{font-size:26px;margin-bottom:6px}.card p{font-size:13px;margin-bottom:12px}button{padding:10px 26px}}
+
+[hidden]{display:none!important}
+#race{position:fixed;left:50%;transform:translateX(-50%);top:calc(var(--st) + 99px);text-align:center;font:600 14px/1.55 system-ui;color:#ffdd85;pointer-events:none;white-space:nowrap;text-shadow:0 1px 5px black}
+#race strong{color:white;font-size:18px;font-variant-numeric:tabular-nums}
+#meter{position:fixed;top:calc(var(--st) + 94px);height:2px;left:35%;width:30%;background:#ffa93e;transform:scaleX(0);pointer-events:none}
+#race[hidden]+#meter,#ov:not([style*="display: none"])~#meter{display:none}
+#modes{margin-bottom:14px}
+#mode{color:#ffd270;border-color:#f2ab42;background:#352032}
+#rank{display:block;color:#ffd889;font-size:12px;margin-top:8px}
+.card{padding:20px;border-color:#ac6fff;background:linear-gradient(155deg,#170e33ed,#07041bf5);box-shadow:0 0 45px #7950ff40}
+#slipTag{white-space:nowrap}
+@media(max-width:430px){.stat b{font-size:21px}.stat span,.stat i{font-size:10px}#l{left:9px}#r{right:9px}}
+@media(max-height:580px){.card{max-width:690px;padding:8px 12px}.card h1{font-size:21px;margin:2px}.card p,#modes,.hangar,.sum-grid{font-size:12px;margin:4px 0;line-height:1.25}.sum-grid{grid-template-columns:repeat(4,1fr)}.sum-box{padding:3px}.btn-row button{padding:8px 14px;font-size:14px}.hpill{font-size:11px;padding:4px 8px}#rank{display:inline;margin-left:5px}#race{top:69px;font-size:11px}#race strong{font-size:13px}#slipTag{display:none}#meter{top:62px}}
 </style>
 </head>
 <body>
@@ -81,14 +94,14 @@ button:active{background:rgba(0,240,255,.3)}
 <button class="top-btn" id="pauseBtn" aria-label="Pause game">II</button>
 <button class="top-btn" id="fsBtn" aria-label="Toggle fullscreen">⛶</button>
 <div id="slipTag">Slipstream +Boost</div>
-<div id="toast"><span>Achievement Unlocked</span><b id="toastName"></b><i id="toastRew"></i></div>
+<div id="race" hidden></div><div id="meter"></div><div id="toast"><span>Achievement Unlocked</span><b id="toastName"></b><i id="toastRew"></i></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="flash"></div>
 <button id="pulse" aria-label="Pulse">Pulse</button>
 <div id="ov">
   <div class="card">
     <h1 id="ttl">Neon Drift</h1>
-    <p id="msg">Left stick (or WASD): thrust and strafe.<br>Drag (or Mouse/Arrows) to steer.<br>Drifting &amp; close shaves recharge <b>Shield</b>; watch the ring.<br>Deploy a 3 s deflection shield to shatter alien craft on contact, or cross them into each other.</p>
+    <div id="modes"><button class="hpill" id="mode"></button> <button class="hpill" id="course"></button><span id="rank"></span></div><p id="msg">Left stick (or WASD): thrust and strafe.<br>Drag (or Mouse/Arrows) to steer.<br>Drifting &amp; close shaves recharge <b>Shield</b>; watch the ring.<br>Deploy a 3 s deflection shield to shatter alien craft on contact, or cross them into each other.</p>
     <div id="sum" class="sum-grid" style="display:none"></div>
     <div id="hangar" class="hangar">
       <button type="button" class="hpill" id="hShip">Ship: <b>Interceptor</b></button>
@@ -99,7 +112,7 @@ button:active{background:rgba(0,240,255,.3)}
     <div class="btn-row">
       <button id="go">Launch</button>
       <button id="achBtn" class="sec">Trophies <span id="achCount">0/27</span></button>
-      <button id="resumeBtn" class="sec" style="display:none">Resume</button>
+      <button id="exitRace" class="sec" hidden>Hangar</button><button id="resumeBtn" class="sec" style="display:none">Resume</button>
     </div>
   </div>
 </div>
@@ -377,7 +390,165 @@ const showBest=()=>{$('best').textContent=best?'best '+best.toFixed(1)+' s':''};
 function orient(){eu.set(pitchC,yawC,0);S.quaternion.setFromEuler(eu);
  F.set(0,0,-1).applyQuaternion(S.quaternion);Rt.set(1,0,0).applyQuaternion(S.quaternion);Up.set(0,1,0).applyQuaternion(S.quaternion);}
 
+// Courier Rush. A leg is anchored to the pilot when the courier enters.
+// The same curve drives the ship, the luminous ribbons and the wake test.
+const courses=['Debris Field','The Shipyard','Ion Crossing'];
+const skies=[0x090421,0x031727,0x180620];
+let rush=true, course=0, run, seed, spawnIndex;
+const gold=new THREE.Group(), craft=new THREE.Group();
+scene.add(gold);gold.add(craft);gold.visible=false;
+function plate(x,y,z,w,h,d,c,angle=0){
+ const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshPhongMaterial({color:c,emissive:c,emissiveIntensity:.48,shininess:90}));
+ m.position.set(x,y,z);m.rotation.y=angle;craft.add(m);
+ const edge=new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry),new THREE.LineBasicMaterial({color:0xffe28c}));
+ m.add(edge);
+}
+plate(0,0,0,1.1,.72,4.6,0xff8500);
+plate(0,.48,-.36,.77,.38,1.7,0x382669);
+const ribbons=[];
+for(const side of [-1,1]){
+ plate(side*1.05,0,.12,.76,.32,3.3,0xffb420,side*.53);
+ plate(side*1.78,.14,1,.62,.66,2.3,0xff8400);
+ plate(side*1.78,.14,2.18,.54,.52,.16,0xfffca0);
+ plate(side*1.78,.65,1.3,.14,.86,1.12,0xffb400);
+ const g=new THREE.BufferGeometry(),ix=[];
+ g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(33*6),3));
+ for(let i=0;i<64;i+=2)ix.push(i,i+1,i+2,i+1,i+3,i+2);
+ g.setIndex(ix);
+ const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,color:0xffb000}));
+ m.frustumCulled=false;gold.add(m);ribbons.push({m,side});
+}
+$('exitRace').onclick=()=>{
+ if(state!=='paused')return;
+ state='ready';gold.visible=false;$('race').hidden=true;$('modes').hidden=false;
+ $('resumeBtn').style.display='none';$('exitRace').hidden=true;$('slipTag').classList.remove('on');
+ menu();
+};
+const classicHelp=$('msg').innerHTML;
+const bestKey=()=> 'nd-rush-v1-'+course+'-'+meta.eq.ship;
+function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
+function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
+function menu(){
+ $('mode').textContent=rush?'Rush  /  60s':'Classic  /  Endless';
+ $('course').hidden=!rush;
+ $('course').textContent=courses[course]+'  ›';
+ $('ttl').textContent='Neon Drift';
+ $('msg').innerHTML=rush?'Follow the <b>gold courier</b> for one second. Push up on the stick or hold W to pass.<br>Strafe through turns. Shield against green attackers. Pass unshielded to score.':classicHelp;
+ $('sum').style.display='none';
+ $('go').textContent=rush?'Launch Rush':'Launch';
+ $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
+ $('time').textContent=rush?'60':'0.0';
+ $('best').textContent=rush?'Best '+record():'';
+ if(!rush)showBest();
+ $('rank').textContent=rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):'';
+ renderer.setClearColor(rush?skies[course]:0x05010f);scene.fog.color.setHex(rush?skies[course]:0x05010f);
+}
+$('mode').onclick=()=>{rush=!rush;menu()};
+$('course').onclick=()=>{course=(course+1)%3;menu()};
+function resetRush(){
+ seed=193+course;spawnIndex=0;
+ $('exitRace').hidden=true;
+ run={nextAttack:13,points:0,chain:0,peak:0,until:0,leg:-1,passes:0,locks:0,drift:0,bonus:0,line:'',show:0,shaves:0};
+ gold.visible=false;
+ $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
+ $('best').textContent=rush?'Best '+record():'';
+ if(!rush)showBest();
+ cursorAim.active=false;lid=null;endStick();syncKeys();
+}
+function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
+function field(o,init){
+ const i=spawnIndex++,a=sample()*Math.PI*2;
+ const attack=!init&&state==="play"&&time>=run.nextAttack;
+ if(attack)run.nextAttack=time+[5.8,5,3.4][course];
+ const junk=course===1||sample()<.18;
+ o.t=attack?1:junk?2:0;
+ o.m.geometry=G[o.t];o.m.material=BM[o.t];o.e.geometry=EG[o.t];o.e.material=EM[o.t];
+ const size=attack?2.6:2+sample()*5;
+ o.m.scale.set(size,junk&&!attack?size*1.6:size,size);
+ o.r=size*RF[o.t];o.w=0;o.pv.set(0,0,0);o.v.set(0,0,0);
+ o.s.set(.12,sample()*.4,.09);o.sp=sample()*5;o.m.rotation.set(0,0,0);
+ const d=init?55+i*1.68:220+sample()*38;
+ const radius=attack?32: (i%6===0?size+9+sample()*6:26+sample()*66);
+ o.p.set(P.x+Math.cos(a)*radius,P.y+Math.sin(a)*radius,P.z-d);
+ if(course===1&&!attack){o.p.x=P.x+(i%2?1:-1)*(size+10+sample()*26);o.p.y=P.y+Math.sin(a)*44;}
+ if(attack)o.v.subVectors(P,o.p).normalize().multiplyScalar(minLevelSpd);
+}
+function award(label,n){
+ if(pt>0)return;
+ run.chain=time<run.until?Math.min(5,run.chain+1):1;
+ run.peak=Math.max(run.peak,run.chain);run.until=time+4;
+ run.points+=n*run.chain;if(label!=='Close shave'||time>=run.show){run.line=label+' +'+n*run.chain;run.show=time+1;}
+ if(AC)osc('sine',330*Math.pow(2,run.chain/5),AC.currentTime,.18,.11,sfxBus);
+}
+function lane(z){
+ const u=Math.max(0,(run.originZ-z)/58);
+ return run.x+[6,9,12][course]*Math.sin(u)*Math.min(1,u*.6)*(run.leg%2?-1:1);
+}
+function chase(dt){
+ const leg=Math.floor(time/12);
+ if(leg!==run.leg){
+  Object.assign(run,{leg,x:P.x,y:P.y,z:P.z-31,originZ:P.z-31,held:0,locked:false,done:false,bonus:0});
+ }
+ run.drift=driftFactor>.35?run.drift+dt:0;
+ if(time>=run.until)run.chain=0;
+ const gap=P.z-run.z,dx=P.x-lane(P.z),dy=P.y-run.y;
+ const near=Math.hypot(dx,dy);
+ const slope=(lane(P.z-1)-lane(P.z+1))*.5;
+ const aligned=(F.x*slope-F.z)/Math.hypot(1,slope)>.92;
+ drafting=!run.done&&gap>2&&gap<39&&near<4.2&&aligned;
+ run.bonus=drafting?9*Math.min(1,Math.max(0,(gap-9)/13)):0;
+ run.held=drafting&&pt<=0?run.held+dt:0;
+ if(!run.locked&&run.held>=1){run.locked=true;run.locks++;award('Draft ↑ Thrust',150)}
+ if(!run.done&&gap<=0){
+  run.done=true;
+  if(run.locked&&near<9&&aligned&&pt<=0){run.passes++;award('Overtake',350)}
+  else {run.line=pt>0?'Shield blocked points':!run.locked?'Draft for 1s first':'Pass closer';run.show=time+1}
+ }
+ run.z-=(minLevelSpd+2)*dt;
+ gold.visible=gap>-15&&gap<135;
+ const z=run.z;
+ craft.position.set(lane(z),run.y,z);
+ craft.rotation.y=-Math.atan((lane(z-1)-lane(z+1))*.5);
+ craft.rotation.z=-craft.rotation.y*1.6;
+ if(gap<6)craft.position.y+=Math.min(8,(6-gap)*.8);
+ for(const {m,side} of ribbons){
+  const p=m.geometry.attributes.position;
+  m.material.opacity=drafting?.94:.53;
+  m.visible=!run.done;
+  for(let i=0;i<=32;i++){
+   const zz=z+2.18+i*1.15,w=(drafting?.31:.17)*(1-i/32);
+   const x=lane(zz)+side*1.78,y=craft.position.y+.14;
+   const vx=cam.position.x-x,vY=cam.position.y-y,vz=cam.position.z-zz;
+   const sx=(lane(zz+1)-lane(zz-1))*.5;
+   const wx=-vY,wy=vx-sx*vz,wz=sx*vY,scale=w/(Math.hypot(wx,wy,wz)||1);
+   p.setXYZ(i*2,x-wx*scale,y-wy*scale,zz-wz*scale);
+   p.setXYZ(i*2+1,x+wx*scale,y+wy*scale,zz+wz*scale);
+  }
+  p.needsUpdate=true;
+ }
+ const cue=run.done?'Next ship in '+Math.ceil(12-time%12)+'s':gap>39?'Thrust to catch up':near>4.2&&!run.locked?(Math.abs(dy)>4?(dy>0?'Steer down ↓':'Steer up ↑'):(dx>0?'← Strafe left':'Strafe right →')):run.locked?(near>=8?'Move closer':'Thrust to pass ↑'):'Hold the trail';
+ $('race').innerHTML='<strong>'+run.points+' pts　×'+Math.max(1,run.chain)+'</strong><br>'+(time<run.show?run.line:leg===4&&run.done?'Finish the run':cue);
+ $('meter').style.transform='scaleX('+Math.max(0,(run.until-time)/4)+')';
+}
+function finishRush(clear){
+ state='over';gold.visible=false;drafting=false;
+ $('slipTag').classList.remove('on');$('race').hidden=true;
+ if(clear)run.points+=500;
+ const prev=record(),high=Math.max(prev,run.points);
+ try{localStorage.setItem(bestKey(),high);if(high>=7000)localStorage.setItem('nd-gold-'+course,'1')}catch{}
+ $('best').textContent='Best '+high;
+ $('ttl').textContent=clear?'Finish line':'Hull breached';
+ $('msg').innerHTML='<b>'+run.points+' pts</b> · '+medal(run.points)+' · '+(high>prev?'New best':(high-run.points+1)+' to beat best')+'<br>'+time.toFixed(1)+'s '+(clear?'· Finish +500':'· Score banked');
+ $('sum').style.display='grid';
+ $('sum').innerHTML=[['Drafts',run.locks],['Overtakes',run.passes],['Close shaves',run.shaves],['Best chain','×'+run.peak]].map(([label,v])=>'<div class="sum-box"><span>'+label+'</span><b>'+v+'</b></div>').join('');
+ $('rank').textContent=high>=7000?'Gold plume unlocked · Cycle Plume':'Silver 3,500  ·  Gold 7,000';
+ $('go').textContent='Retry';$('modes').hidden=false;
+ $('resumeBtn').style.display='none';
+ crashTimer=setTimeout(()=>{if(state==='over')$('ov').style.display='flex'},clear?0:650);
+}
+
 function place(o,init){
+ if(rush)return field(o,init);
  const r=rnd();o.t=r<.62?0:r<.82?1:2;
  o.m.geometry=G[o.t];o.m.material=BM[o.t];o.e.geometry=EG[o.t];o.e.material=EM[o.t];
  let x,y,z;
@@ -443,7 +614,7 @@ function alienClash(a,b){
 
  alienKills+=2;
  runClashes++;
- meta.st.clashes++;
+ if(!rush)meta.st.clashes++;
  saveMeta();
  // Recycle both alien ships immediately
  place(a,false);
@@ -494,14 +665,14 @@ function alienShieldHit(a){
  alienKills++;
  shieldKillsThisUse++;
  runShieldKills++;
- meta.st.shieldKills++;
+ if(!rush)meta.st.shieldKills++;
  saveMeta();
  place(a,false);
 }
 
 function setPaused(p){
  if(p&&state==='play'){
-  state='paused';
+  state='paused';$('exitRace').hidden=false;
   $('ttl').textContent='Paused';
   $('msg').innerHTML='Sim &amp; audio held.<br>Resume anytime or relaunch.';
   $('sum').style.display='none';
@@ -509,7 +680,7 @@ function setPaused(p){
   $('resumeBtn').style.display='inline-block';
   $('ov').style.display='flex';
   if(AC&&AC.state==='running')AC.suspend();
- }else if(!p&&state==='paused'){
+ }else if(!p&&state==='paused'){$('exitRace').hidden=true;
   state='play';
   $('ov').style.display='none';
   $('resumeBtn').style.display='none';
@@ -518,6 +689,7 @@ function setPaused(p){
 }
 
 function start(){
+ resetRush();
  if(crashTimer){clearTimeout(crashTimer);crashTimer=null;}
  P.set(0,0,0);yaw=pitch=yawC=pitchC=0;speed=26;minLevelSpd=28;sv=0;time=0;state='play';
  driftFactor=0;driftTime=0;shaveCount=0;maxSpeed=0;pulseUses=0;alienKills=0;drafting=false;
@@ -536,6 +708,8 @@ function crash(){
  state='over';S.visible=false;speed=0;drafting=false;$('slipTag').classList.remove('on');
  explode(P,{scale:7,dur:1.8,color:0xffaa44,ballColor:0xff7a2a,shardC1:0x27397d,shardC2:0xff2d95});
  shake=1;boomSfx();
+ if(rush)return finishRush(false);
+ $('modes').hidden=false;
  meta.st.runs++;
  if(time>best){best=time;try{localStorage.setItem('nd-best',best)}catch(e){}}
  checkAchievements(true);
@@ -565,11 +739,12 @@ function update(dt){
   return;
  }
  if(state==='play'&&cursorAim.active&&lid===null){
-  const targetYaw=-cursorAim.nx*1.35;
-  const targetPitch=Math.max(-1.25,Math.min(1.25,cursorAim.ny*1.15));
+  const targetYaw=-cursorAim.nx*(rush?.38:1.35);
+  const targetPitch=Math.max(-1.25,Math.min(1.25,cursorAim.ny*(rush?.29:1.15)));
   yaw+=(targetYaw-yaw)*Math.min(1,dt*8.5);
   pitch+=(targetPitch-pitch)*Math.min(1,dt*8.5);
  }
+ if(rush){yaw=Math.max(-.65,Math.min(.65,yaw));pitch=Math.max(-.55,Math.min(.55,pitch))}
  const k=Math.min(1,dt*12);yawC+=(yaw-yawC)*k;pitchC+=(pitch-pitchC)*k;orient();
  drafting=false;
  if(state==='play'){
@@ -577,7 +752,9 @@ function update(dt){
   shaveCD=Math.max(0,shaveCD-dt);
   shaveBudget=Math.min(2.5,shaveBudget+dt);
 
-  // Check slipstream behind alien craft (t == 1)
+  if(rush&&time>=60){time=60;$('time').textContent='0';finishRush(true);return}
+  if(rush)chase(dt);
+  else
   for(const o of obs){
    if(o.t==1){
     tmp.subVectors(o.p,P);
@@ -592,7 +769,7 @@ function update(dt){
 
   const y=stick.y;
   minLevelSpd=28+Math.min(time,60)*.6+Math.max(0,time-60)*.25;
-  const base=minLevelSpd+(drafting?9:0);
+  const base=minLevelSpd+(rush?run.bonus:drafting?9:0);
   speed+=(base*(1+(y>0?y*.9:y*.5))-speed)*Math.min(1,dt*2);
   if(speed>maxSpeed)maxSpeed=speed;
 
@@ -603,7 +780,7 @@ function update(dt){
   P.addScaledVector(F,speed*dt).addScaledVector(Rt,sv*dt).addScaledVector(shipPush,dt);
   shipPush.multiplyScalar(Math.max(0,1-dt*3.2));
 
-  if(driftFactor>.35)meta.st.drift+=dt*driftFactor;
+  if(!rush&&driftFactor>.35)meta.st.drift+=dt*driftFactor;
   if(y>.4)runBoostTime+=dt;
   if(y<-.4)runBrakeTime+=dt;
   if(Math.abs(stick.x)<.05&&Math.abs(stick.y)<.05)runIdleTime+=dt;
@@ -612,7 +789,7 @@ function update(dt){
   prevYaw=yawC;prevPitch=pitchC;
 
   model.rotation.z+=(-stick.x*.65-model.rotation.z)*Math.min(1,dt*6);
-  $('spd').textContent=Math.round(speed*12);$('time').textContent=time.toFixed(1);
+  $('spd').textContent=Math.round(speed*12);$('time').textContent=rush?Math.ceil(60-time):time.toFixed(1);
  }
 
  // Nested exhaust plumes scaled by throttle, speed, and drift split
@@ -667,7 +844,7 @@ function update(dt){
   // Aegis-X Twin-Hull Special Ability: Reactive Auto-Shield on imminent hull collision when Shield is ready
   if(state==='play'&&pt<=0&&pcool<=0&&meta.eq.ship==='aegis'&&d2<rr*rr){
    autoSaveCount++;
-   meta.st.autoSaves++;
+   if(!rush)meta.st.autoSaves++;
    pulse(true);
    tmp.subVectors(o.p,P);
   }
@@ -686,27 +863,28 @@ function update(dt){
     // Reflect incoming velocity outward if still heading toward player
     const vn=o.v.x*nx+o.v.y*ny+o.v.z*nz;
     if(vn<0){o.v.x-=2*vn*nx;o.v.y-=2*vn*ny;o.v.z-=2*vn*nz;}
-    runDeflects++;meta.st.deflects++;
-    if(!o.w){o.w=1;shaveCount++;meta.st.shaves++;whoosh(o,tmp);}
+    runDeflects++;if(!rush)meta.st.deflects++;
+    if(!o.w){o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);}
     if(AC)osc('triangle',760,AC.currentTime,.14,.14,sfxBus,1240);
     shake=Math.max(shake,.16);
    }
   }else if(state==='play'&&d2Now<rr*rr){crash();return;}
-  else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)){
-   o.w=1;shaveCount++;meta.st.shaves++;whoosh(o,tmp);
+  else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)&&(!rush||o.p.z>=P.z)){
+   if(rush&&pt<=0){run.shaves++;award(run.drift>=1?'Drift pass':'Close shave',run.drift>=1?200:100)}
+   o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);
    if(pcool>0&&shaveCD<=0){
     const trim=Math.min(1.2+driftFactor*1.8,shaveBudget);
     pcool=Math.max(0,pcool-trim);
     shaveBudget-=trim;shaveCD=.35;
    }
   }
-  if(state!=='ready'&&(d2>FAR*FAR*1.3||tmp.dot(F)<-70))place(o,false);
+  if((!rush||state==='play')&&state!=='ready'&&(d2>FAR*FAR*1.3||tmp.dot(F)<-70))place(o,false);
  }
 
  // Pairwise obstacle collisions:
  // 1) Alien + Alien -> mid-air detonation
  // 2) Non-alien + Non-alien (asteroids & space junk) -> elastic bounce + separation
- if(state!=='ready'){
+ if(state!=='ready'&&(!rush||state==='play')){
   for(let i=0;i<obs.length;i++){
    const a=obs[i];
    for(let j=i+1;j<obs.length;j++){
@@ -765,7 +943,7 @@ function update(dt){
  if(shake>0){shake=Math.max(0,shake-dt*1.4);cam.rotation.z+=(rnd()-.5)*.1*shake;cam.rotation.x+=(rnd()-.5)*.06*shake;}
  stars.position.copy(cam.position);
  boomUpdate(dt);audioUpdate(dt);pulseUpdate(dt);
- if(state==='play')checkAchievements();
+ if(state==='play'&&!rush)checkAchievements();
  toastUpdate(dt);
 }
 
@@ -1018,7 +1196,7 @@ cv.addEventListener('pointermove',e=>{
  }
 });
 addEventListener('mousemove',e=>{
- if(state==='play'&&lid===null){
+ if(state==='play'&&lid===null&&(!rush||!navigator.maxTouchPoints)){
   const w=innerWidth||1,h=innerHeight||1;
   const rawX=(e.clientX/w)*2-1;
   const rawY=-((e.clientY/h)*2-1);
@@ -1065,11 +1243,13 @@ const HULLS=[
  {id:'alien',name:'Alien Alloy',req:'ach_25clashes',base:'#0c4a52',trim:'#39ff88',em:0x0b3b24,aft:0x08383e,wing:0x39ff88,wingEm:0x0a4222,canopy:0xb6ffd6,edge:0x39ff88,ghost:false,alien:true},
  {id:'valkyrie',name:'Valkyrie Chrome',req:'ach_100noshield',base:'#9aa8c7',trim:'#ffffff',em:0x1f283d,aft:0xc2cde6,wing:0x00f0ff,wingEm:0x004959,canopy:0xff2d95,edge:0xffffff,ghost:false,alien:false}
 ];
+function won(i){try{return localStorage.getItem('nd-gold-'+i)==='1'}catch{return false}}
 const PLUMES=[
  {id:'classic',name:'Cyan-Fire',req:null,core:0xfff4c2,mid:0xff7b29,outer:0x00f0ff},
  {id:'violet',name:'Hyperion Violet',req:'ach_750spd',core:0xffffff,mid:0xb84dff,outer:0xff2d95},
  {id:'emerald',name:'Plasma Emerald',req:'ach_20drift',core:0xe8fff2,mid:0x39ff88,outer:0x00f0ff}
 ];
+['Solar Flare','Ice Arc','Ion Rose'].forEach((name,i)=>PLUMES.push({id:'rush'+i,name,gold:i,core:0xffffff,mid:[0xffdd00,0xbaffff,0xff85ff][i],outer:[0xff6600,0x487bff,0xff1666][i]}));
 const SHIELDS=[
  {id:'geodesic',name:'Geodesic',req:null,wire:0x00f0ff,shell:0x00f0ff},
  {id:'ion',name:'Ion Matrix',req:'ach_3clashes',wire:0x39ff88,shell:0x00f0ff},
@@ -1226,10 +1406,10 @@ function applyCosmetics(){
 }
 
 function cycleItem(list,key){
- const avail=list.filter(x=>!x.req||meta.unlocked.includes(x.req));
+ const avail=list.filter(x=>x.gold!=null?won(x.gold):!x.req||meta.unlocked.includes(x.req));
  const idx=avail.findIndex(x=>x.id===meta.eq[key]);
  meta.eq[key]=avail[(idx+1)%avail.length].id;
- saveMeta();applyCosmetics();refreshHangar();
+ saveMeta();applyCosmetics();refreshHangar();if(key==="ship"&&state!=="paused")menu();
 }
 
 function refreshHangar(){
@@ -1270,7 +1450,7 @@ $('hPlume').addEventListener('click',()=>cycleItem(PLUMES,'plume'));
 $('hShield').addEventListener('click',()=>cycleItem(SHIELDS,'shield'));
 $('achBtn').addEventListener('click',()=>{renderAchModal();$('achModal').style.display='flex';});
 $('achClose').addEventListener('click',()=>{$('achModal').style.display='none';});
-refreshHangar();
+refreshHangar();menu();
 
 orient();obs.forEach(o=>place(o,true));for(let i=0;i<DN;i++)placeDust(i);snapCam();
 let last=performance.now();
@@ -1279,3 +1459,4 @@ let last=performance.now();
 </script>
 </body>
 </html>
+
