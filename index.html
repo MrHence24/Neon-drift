@@ -390,8 +390,7 @@ const showBest=()=>{$('best').textContent=best?'best '+best.toFixed(1)+' s':''};
 function orient(){eu.set(pitchC,yawC,0);S.quaternion.setFromEuler(eu);
  F.set(0,0,-1).applyQuaternion(S.quaternion);Rt.set(1,0,0).applyQuaternion(S.quaternion);Up.set(0,1,0).applyQuaternion(S.quaternion);}
 
-// Courier Rush. A leg is anchored to the pilot when the courier enters.
-// The same curve drives the ship, the luminous ribbons and the wake test.
+// Rush 3 • Follow the courier
 const courses=['Debris Field','The Shipyard','Ion Crossing'];
 const skies=[0x090421,0x031727,0x180620];
 let rush=true, course=0, run, seed, spawnIndex;
@@ -411,12 +410,14 @@ for(const side of [-1,1]){
  plate(side*1.78,.14,1,.62,.66,2.3,0xff8400);
  plate(side*1.78,.14,2.18,.54,.52,.16,0xfffca0);
  plate(side*1.78,.65,1.3,.14,.86,1.12,0xffb400);
+ for(const halo of [false,true]){
  const g=new THREE.BufferGeometry(),ix=[];
  g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(33*6),3));
  for(let i=0;i<64;i+=2)ix.push(i,i+1,i+2,i+1,i+3,i+2);
  g.setIndex(ix);
  const m=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,color:0xffb000}));
- m.frustumCulled=false;gold.add(m);ribbons.push({m,side});
+ m.frustumCulled=false;gold.add(m);ribbons.push({m,side,halo});
+ }
 }
 $('exitRace').onclick=()=>{
  if(state!=='paused')return;
@@ -425,15 +426,15 @@ $('exitRace').onclick=()=>{
  menu();
 };
 const classicHelp=$('msg').innerHTML;
-const bestKey=()=> 'nd-rush-v2-'+course+'-'+meta.eq.ship;
+const bestKey=()=> 'nd-rush-v3-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
 function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
 function menu(){
- $('mode').textContent=rush?'Rush 2  /  60s':'Classic  /  Endless';
+ $('mode').textContent=rush?'Rush 3  /  60s':'Classic  /  Endless';
  $('course').hidden=!rush;
  $('course').textContent=courses[course]+'  ›';
  $('ttl').textContent='Neon Drift';
- $('msg').innerHTML=rush?'Strafe in the <b>gold trail</b> for 2.5s. Wait for GO, then push up or hold W to pass.<br>Chain passes to score. Trail shaves pay extra on a pass. Shields interrupt drafting.':classicHelp;
+ $('msg').innerHTML=rush?'Follow the <b>gold trail</b>. Fly faster and stay close to earn more points.<br>Drag to steer. Use the stick to strafe and accelerate. On desktop, use mouse and WASD.':classicHelp;
  $('sum').style.display='none';
  $('go').textContent=rush?'Launch Rush':'Launch';
  $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
@@ -448,7 +449,8 @@ $('course').onclick=()=>{course=(course+1)%3;menu()};
 function resetRush(){
  seed=193+course;spawnIndex=0;
  $('exitRace').hidden=true;
- run={nextAttack:13,points:0,chain:0,peak:0,leg:-1,passes:0,locks:0,drift:0,bonus:0,line:'',show:0,shaves:0};
+ run={nextAttack:14,points:0,furthest:0,distance:0,onTrail:0,streak:0,longest:0,bonus:0,shaves:0};
+ $('slipTag').textContent=rush?'Slipstream':'Slipstream +Boost';
  gold.visible=false;
  $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
@@ -459,7 +461,7 @@ function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294
 function field(o,init){
  const i=spawnIndex++,a=sample()*Math.PI*2;
  const attack=!init&&state==="play"&&time>=run.nextAttack;
- if(attack)run.nextAttack=time+[5.8,5,3.4][course];
+ if(attack)run.nextAttack=time+[7.2,6.5,5.6][course];
  const junk=course===1||sample()<.18;
  o.t=attack?1:junk?2:0;
  o.m.geometry=G[o.t];o.m.material=BM[o.t];o.e.geometry=EG[o.t];o.e.material=EM[o.t];
@@ -469,117 +471,81 @@ function field(o,init){
  o.s.set(.12,sample()*.4,.09);o.sp=sample()*5;o.m.rotation.set(0,0,0);
  const d=init?55+i*1.68:220+sample()*38;
  const radius=attack?32: (i%6===0?size+9+sample()*6:26+sample()*66);
- o.p.set(P.x+Math.cos(a)*radius,P.y+Math.sin(a)*radius,P.z-d);
- if(course===1&&!attack){o.p.x=P.x+(i%2?1:-1)*(size+10+sample()*26);o.p.y=P.y+Math.sin(a)*44;}
+ pathAt(-P.z+d,o.p);
+ o.p.x+=Math.cos(a)*radius;o.p.y+=Math.sin(a)*radius;
+ if(course===1&&!attack){pathAt(-P.z+d,o.p);o.p.x+=(i%2?1:-1)*(size+10+sample()*26);o.p.y+=Math.sin(a)*44;}
  if(attack)o.v.subVectors(P,o.p).normalize().multiplyScalar(minLevelSpd);
 }
-// Only completed passes build the streak. Open-field points are bounded
-// independently of object density, framerate, and collision recycling.
-const HOLD=2.5, WINDOW=2.4;
-function award(label,n){
- if(pt>0)return;
- run.points+=n;
- run.line=label+' +'+n;run.show=time+.85;
- if(AC)osc('sine',330*Math.pow(2,run.chain/5),AC.currentTime,.18,.11,sfxBus);
+// Continuous course in world space. The same distance always samples the
+// same turn, even if the pilot cuts across a bend or falls off the trail.
+function pathAt(d,out){
+ const s=Math.max(0,d),t=s*[1,1.1,1.18][course];
+ const ease=x=>{x=Math.min(1,Math.max(0,x));return x*x*(3-2*x)};
+ const q=t+32*Math.sin(t/240)+16*Math.sin(t/93);
+ const climb=ease((t-280)/280);
+ const x=ease(t/155)*(29*Math.sin(q/119)+12*Math.sin(t/64)+18*Math.sin(t/281));
+ const y=climb*(14*Math.sin((t-400)/148)+7*Math.sin(q/81)+[0,5,10][course]*Math.sin(t/197));
+ return out.set(x,y,-d);
 }
-function shave(){
- if(pt>0)return;
- run.shaves++;
- if(drafting&&!run.done&&run.styleCount<3){
-  run.styleCount++;
-  run.bank+=run.drift>=1?200:150;
- }else if(run.free<3){
-  run.free++;run.points+=20;
- }
-}
-function pass(){
- run.passes++;run.passed=true;run.chain++;
- run.peak=Math.max(run.peak,run.chain);
- award('Pass',1000+250*Math.min(2,run.chain-1)+run.bank);
- run.bank=0;
-}
-function lane(z){
- const u=Math.max(0,(run.originZ-z)/58);
- return run.x+[6,9,12][course]*Math.sin(u)*Math.min(1,u*.6)*(run.leg%2?-1:1);
-}
+const center=new THREE.Vector3(),ahead=new THREE.Vector3(),offset=new THREE.Vector3();
+const trailP=new THREE.Vector3(),trailNext=new THREE.Vector3(),cross=new THREE.Vector3();
+const toEye=new THREE.Vector3(),tangent=new THREE.Vector3(),bearing=new THREE.Vector3();
+function shave(){run.shaves++}
 function chase(dt){
- const leg=Math.floor(time/12);
- if(leg!==run.leg){
-  if(!run.passed)run.chain=0;
-  Object.assign(run,{leg,x:P.x,y:P.y,z:P.z-26,originZ:P.z-26,held:0,locked:false,done:false,bonus:0,
-   free:0,bank:0,styleCount:0,passed:false,away:0,deadline:0,qualified:false,show:0});
- }
- run.drift=driftFactor>.35?run.drift+dt:0;
- const gap=P.z-run.z,dx=P.x-lane(P.z),dy=P.y-run.y;
- const near=Math.hypot(dx,dy);
- const slope=(lane(P.z-1)-lane(P.z+1))*.5;
- const aligned=(F.x*slope-F.z)/Math.hypot(1,slope)>.92;
- const onLine=near<3.7&&aligned&&pt<=0;
- drafting=!run.done&&gap>2&&gap<39&&onLine;
- // Coasting in the wake settles the pilot about 20 units behind the ship.
- // Outside it, the courier pulls away unless the pilot adds thrust.
- const pace=minLevelSpd*1.48;
- run.bonus=drafting?Math.max(0,pace-minLevelSpd+(gap-20)*.72):0;
- if(!run.done){
-  run.away=drafting?0:run.away+dt;
-  if(pt>0||(run.locked&&(time>=run.deadline||near>6||!aligned||gap>=39))||
-     (!run.locked&&run.away>.20)){
-   run.locked=false;run.held=0;run.bank=0;run.styleCount=0;
-  }
-  if(!run.locked&&drafting){
-   run.held+=dt;
-   if(run.held+1e-8>=HOLD){
-    run.locked=true;run.deadline=time+WINDOW;
-    if(!run.qualified){run.qualified=true;run.locks++}
-   }
-  }
-  if(gap<=0){
-   run.done=true;
-   if(run.locked&&near<4.5&&aligned&&pt<=0)pass();
-   else {
-    run.chain=0;run.bank=0;
-    run.line=pt>0?'Shield blocked pass':!run.locked?'Too early · Wait for GO':'Pass closer';
-    run.show=time+1.35;
-   }
-  }
- }
- run.z-=pace*dt;
- if(!run.done)run.z=Math.max(run.z,P.z-70);
- gold.visible=gap>-15&&gap<210;
- const z=run.z;
- craft.position.set(lane(z),run.y,z);
- craft.rotation.y=-Math.atan((lane(z-1)-lane(z+1))*.5);
- craft.rotation.z=-craft.rotation.y*1.6;
- if(gap<6)craft.position.y+=Math.min(8,(6-gap)*.8);
- for(const {m,side} of ribbons){
+ const d=-P.z;
+ const forward=Math.max(0,d-run.furthest);
+ run.furthest=Math.max(run.furthest,d);
+ // Look farther through slow bends. The courier previews a route and
+ // never imposes a speed limit or changes the pilot's heading.
+ const lead=66+10*Math.sin(d/137)+5*Math.sin(d/58);
+ const front=run.furthest+lead;
+ pathAt(d,center);pathAt(d+3,ahead);
+ tangent.subVectors(ahead,center).normalize();
+ offset.subVectors(P,center);
+ const error=Math.hypot(offset.x,offset.y);
+ const alignment=F.dot(tangent);
+ const quality=Math.max(0,1-Math.max(0,error-3)/11)*Math.max(0,Math.min(1,(alignment-.45)/.4));
+ drafting=error<7&&alignment>.8&&d>=run.furthest-.05;
+ run.bonus=drafting?9:0;
+ run.distance+=forward;
+ run.onTrail+=forward*quality;
+ run.points=Math.floor(run.onTrail*1.65);
+ if(drafting){
+  run.streak+=forward;run.longest=Math.max(run.longest,run.streak);
+ }else run.streak=0;
+ gold.visible=true;
+ pathAt(front,craft.position);pathAt(front+2,trailNext);
+ tangent.subVectors(trailNext,craft.position).normalize();
+ craft.rotation.set(Math.asin(tangent.y),Math.atan2(-tangent.x,-tangent.z),0,'YXZ');
+ pathAt(front+22,trailNext);
+ craft.rotation.z=Math.max(-.82,Math.min(.82,(trailNext.x-craft.position.x-22*tangent.x)*.27));
+ // A thin bright center on each exhaust, with a soft outer ribbon.
+ for(const {m,side,halo} of ribbons){
   const p=m.geometry.attributes.position;
-  m.material.opacity=drafting?.94:.53;
-  m.material.color.setHex(run.locked?0x50ffbb:0xffb000);
-  m.visible=!run.done;
+  m.material.opacity=halo?.14:drafting?.96:.76;
   for(let i=0;i<=32;i++){
-   const zz=z+2.18+i*1.15,w=(drafting?.31:.17)*(1-i/32);
-   const x=lane(zz)+side*1.78,y=craft.position.y+.14;
-   const vx=cam.position.x-x,vY=cam.position.y-y,vz=cam.position.z-zz;
-   const sx=(lane(zz+1)-lane(zz-1))*.5;
-   const wx=-vY,wy=vx-sx*vz,wz=sx*vY,scale=w/(Math.hypot(wx,wy,wz)||1);
-   p.setXYZ(i*2,x-wx*scale,y-wy*scale,zz-wz*scale);
-   p.setXYZ(i*2+1,x+wx*scale,y+wy*scale,zz+wz*scale);
+   const at=front-2.18-i*3.3;
+   pathAt(at,trailP);pathAt(at+1,trailNext);
+   tangent.subVectors(trailNext,trailP).normalize();
+   trailP.x+=side*1.78;trailP.y+=.14;
+   toEye.subVectors(cam.position,trailP);
+   cross.crossVectors(tangent,toEye).normalize().multiplyScalar((halo?1.12:.235)*(1-i/33));
+   p.setXYZ(2*i,trailP.x-cross.x,trailP.y-cross.y,trailP.z-cross.z);
+   p.setXYZ(2*i+1,trailP.x+cross.x,trailP.y+cross.y,trailP.z+cross.z);
   }
   p.needsUpdate=true;
  }
- const steer=Math.abs(dy)>3.7?(dy>0?'Steer down ↓':'Steer up ↑'):(dx>0?'← Strafe left':'Strafe right →');
- const cue=run.done?(leg===4?'Finish the run':'Next ship in '+Math.ceil(12-time%12)+'s'):
-  pt>0?'Shield active':gap>=39?'Thrust to catch up':!aligned?'Turn toward trail':near>=3.7?steer:
-  run.locked?'GO ↑ Thrust · '+(run.deadline-time).toFixed(1)+'s':gap<12?'Ease off thrust':'Draft '+run.held.toFixed(1)+' / 2.5s';
- const progress=run.done?0:run.locked?(run.deadline-time)/WINDOW:run.held/HOLD;
- const status=run.points+' pts · '+run.passes+'/5'+(run.bank?' · +'+run.bank+' pending':'');
- const line=time<run.show?run.line:cue;
- if(status!==run.status||line!==run.cue){
-  $('race').innerHTML='<strong>'+status+'</strong><br>'+line;
-  run.status=status;run.cue=line;
+ pathAt(Math.max(d+32,run.furthest),ahead);
+ bearing.subVectors(ahead,P);
+ const h=bearing.dot(Rt),v=bearing.dot(Up);
+ const arrow=['→','↗','↑','↖','←','↙','↓','↘'][(Math.round(Math.atan2(v,h)*4/Math.PI)+8)%8];
+ const cue=drafting?'':(bearing.dot(F)<0?'Turn back':arrow+' Trail');
+ const status=run.points+' pts';
+ if(status!==run.status||cue!==run.cue){
+  $('race').innerHTML='<strong>'+status+'</strong><br>'+cue;
+  run.status=status;run.cue=cue;
  }
- $('meter').style.transform='scaleX('+Math.max(0,Math.min(1,progress))+')';
- $('meter').style.background=run.locked?'#58ffab':'#ffb442';
+ $('meter').style.transform='scaleX('+quality+')';
 }
 function finishRush(clear){
  state='over';gold.visible=false;drafting=false;
@@ -591,7 +557,7 @@ function finishRush(clear){
  $('ttl').textContent=clear?'Finish line':'Hull breached';
  $('msg').innerHTML='<b>'+run.points+' pts</b> · '+medal(run.points)+' · '+(high>prev?'New best':(high-run.points+1)+' to beat best')+'<br>'+time.toFixed(1)+'s '+(clear?'· Finish +500':'· Score banked');
  $('sum').style.display='grid';
- $('sum').innerHTML=[['Drafts',run.locks],['Overtakes',run.passes],['Close shaves',run.shaves],['Best pass streak',run.peak]].map(([label,v])=>'<div class="sum-box"><span>'+label+'</span><b>'+v+'</b></div>').join('');
+ $('sum').innerHTML=[['Trail accuracy',Math.round(100*run.onTrail/Math.max(1,run.distance))+'%'],['Longest draft',Math.round(run.longest*12)+' km'],['Close shaves',run.shaves],['Top speed',Math.round(maxSpeed*12)+' km/s']].map(([label,v])=>'<div class="sum-box"><span>'+label+'</span><b>'+v+'</b></div>').join('');
  $('rank').textContent=high>=7000?'Gold plume unlocked · Cycle Plume':'Silver 3,500  ·  Gold 7,000';
  $('go').textContent='Retry';$('modes').hidden=false;
  $('resumeBtn').style.display='none';
@@ -742,7 +708,7 @@ function setPaused(p){
 function start(){
  resetRush();
  if(crashTimer){clearTimeout(crashTimer);crashTimer=null;}
- P.set(0,0,0);yaw=pitch=yawC=pitchC=0;speed=26;minLevelSpd=28;sv=0;time=0;state='play';
+ P.set(0,0,0);yaw=pitch=yawC=pitchC=0;speed=rush?52:26;minLevelSpd=rush?52:28;sv=0;time=0;state='play';
  driftFactor=0;driftTime=0;shaveCount=0;maxSpeed=0;pulseUses=0;alienKills=0;drafting=false;
  runClashes=0;shieldKillsThisUse=0;runShieldKills=0;runDeflects=0;runBoostTime=0;runBrakeTime=0;runIdleTime=0;runMaxBank=0;runSpinAcc=0;prevYaw=0;prevPitch=0;autoSaveCount=0;
  shaveCD=0;shaveBudget=0;shipPush.set(0,0,0);
@@ -790,12 +756,11 @@ function update(dt){
   return;
  }
  if(state==='play'&&cursorAim.active&&lid===null){
-  const targetYaw=-cursorAim.nx*(rush?.38:1.35);
-  const targetPitch=Math.max(-1.25,Math.min(1.25,cursorAim.ny*(rush?.29:1.15)));
+  const targetYaw=-cursorAim.nx*1.35;
+  const targetPitch=Math.max(-1.25,Math.min(1.25,cursorAim.ny*1.15));
   yaw+=(targetYaw-yaw)*Math.min(1,dt*8.5);
   pitch+=(targetPitch-pitch)*Math.min(1,dt*8.5);
  }
- if(rush){yaw=Math.max(-.65,Math.min(.65,yaw));pitch=Math.max(-.55,Math.min(.55,pitch))}
  const k=Math.min(1,dt*12);yawC+=(yaw-yawC)*k;pitchC+=(pitch-pitchC)*k;orient();
  drafting=false;
  if(state==='play'){
@@ -819,7 +784,7 @@ function update(dt){
   $('slipTag').classList.toggle('on',drafting);
 
   const y=stick.y;
-  minLevelSpd=28+Math.min(time,60)*.6+Math.max(0,time-60)*.25;
+  minLevelSpd=(rush?52:28)+Math.min(time,60)*.6+Math.max(0,time-60)*.25;
   const base=minLevelSpd+(rush?run.bonus:drafting?9:0);
   speed+=(base*(1+(y>0?y*.9:y*.5))-speed)*Math.min(1,dt*2);
   if(speed>maxSpeed)maxSpeed=speed;
@@ -920,8 +885,8 @@ function update(dt){
     shake=Math.max(shake,.16);
    }
   }else if(state==='play'&&d2Now<rr*rr){crash();return;}
-  else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)&&(!rush||o.p.z>=P.z)){
-   if(rush&&pt<=0){shave()}
+  else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)){
+   if(rush)shave();
    o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);
    if(pcool>0&&shaveCD<=0){
     const trim=Math.min(1.2+driftFactor*1.8,shaveBudget);
@@ -929,7 +894,7 @@ function update(dt){
     shaveBudget-=trim;shaveCD=.35;
    }
   }
-  if((!rush||state==='play')&&state!=='ready'&&(d2>FAR*FAR*1.3||tmp.dot(F)<-70))place(o,false);
+  if((!rush||state==='play')&&state!=='ready'&&(rush?(o.p.z-P.z>70||P.z-o.p.z>FAR*1.25):(d2>FAR*FAR*1.3||tmp.dot(F)<-70)))place(o,false);
  }
 
  // Pairwise obstacle collisions:
@@ -1247,7 +1212,7 @@ cv.addEventListener('pointermove',e=>{
  }
 });
 addEventListener('mousemove',e=>{
- if(state==='play'&&lid===null&&(!rush||!navigator.maxTouchPoints)){
+ if(state==='play'&&lid===null){
   const w=innerWidth||1,h=innerHeight||1;
   const rawX=(e.clientX/w)*2-1;
   const rawY=-((e.clientY/h)*2-1);
@@ -1510,4 +1475,3 @@ let last=performance.now();
 </script>
 </body>
 </html>
-
