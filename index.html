@@ -189,6 +189,7 @@ body:has(.home) #mute,body:has(.home) #fsBtn{left:auto}
  .home #ttl{font-size:min(14vw,8vh)}
 }
 @media(max-height:710px) and (orientation:portrait){.home #orbit{height:30%}}
+@media(max-width:430px){#go{font-size:13px;letter-spacing:0;padding-inline:4px}}
 </style>
 </head>
 <body>
@@ -329,6 +330,38 @@ function buildHull(group,twin){
   const g=new THREE.ExtrudeGeometry(shape,{depth:h,bevelEnabled:false});
   part(g,m,0,y,0,-Math.PI/2,0,side*tilt);
  }
+ if(twin){
+  // Raised bridge, two independent armored hulls and outboard stabilizers.
+  const ice=new THREE.MeshBasicMaterial({color:0x54ffeb});
+  const brass=new THREE.MeshPhongMaterial({color:0xffae39,emissive:0x80260a,shininess:85});
+  loft(dark,0,.04,[[-.91,.18,.06],[-.48,.47,.19],[.54,.57,.26],[1.01,.3,.11]]);
+  loft(armor,0,.19,[[-.89,.12,.04],[-.28,.38,.18],[.65,.39,.21],[.94,.25,.08]]);
+  loft(glass,0,.32,[[-.6,.09,.01],[-.14,.30,.19],[.30,.29,.23],[.55,.2,.072]]);
+  loft(ice,0,.33,[[-.57,.015,.01],[-.14,.017,.195],[.30,.018,.23],[.48,.018,.12]]);
+  for(const s of [-1,1]){
+   const x=s*.74;
+   panel(dark,s,[[.18,-.56],[1.15,-.87],[1.87,-.18],[1.63,.86],[.23,.61]],-.13,.19);
+   panel(hullMat,s,[[.82,-.82],[1.34,-.79],[1.87,-.23],[1.57,.79],[.82,.44]],.065,.073);
+   panel(armor,s,[[1.10,-.75],[1.31,-.7],[1.69,-.28],[1.43,.71],[1.12,.52]],.145,.05);
+   panel(brass,s,[[1.72,-.34],[1.89,-.23],[1.63,.88],[1.5,.77]],.12,.069);
+   panel(ice,s,[[1.82,-.12],[1.86,-.11],[1.66,.69],[1.62,.68]],.191,.018);
+   loft(dark,x,0,[[-2.2,.085,.08],[-1.64,.24,.14],[-.6,.35,.25],[.57,.35,.31],[1.24,.27,.25]]);
+   loft(hullMat,x,.083,[[-2.18,.083,.05],[-1.38,.25,.122],[-.63,.32,.21],[.59,.34,.26],[1.13,.235,.12]]);
+   loft(armor,x,.14,[[-1.99,.094,.035],[-1.43,.16,.08],[-.62,.23,.175],[.14,.233,.21],[.6,.18,.21]]);
+   loft(brass,x,.17,[[-1.88,.079,.045],[-1.6,.145,.065],[-1.48,.157,.065]]);
+   block(ice,x,.003,-2.208,.135,.072,.034);
+   block(ice,x+s*.305,.061,-.3,.038,.035,1.57);
+   block(strip,x,.35,-.22,.04,.021,.71,0,0,-.04);
+   block(dark,x,.31,.65,.32,.106,.75);
+   for(let j=0;j<5;j++)block(chrome,x,.373,.39+j*.119,.296,.032,.065);
+   block(armor,s*1.113,.413,.68,.09,.79,.61,0,-s*.34,.38);
+   block(wingMat,s*1.25,.733,.81,.099,.18,.62,0,-s*.34,.38);
+   block(ice,s*1.277,.816,.86,.102,.023,.62,0,-s*.34,.38);
+   for(const [z,r,l,m] of [[1.145,.293,.33,dark],[1.257,.3,.086,brass],[1.37,.25,.17,chrome],[1.48,.231,.07,ice],[1.525,.176,.035,dark],[1.548,.149,.02,strip]])
+    part(new THREE.CylinderGeometry(r*.95,r,l,10),m,x,0,z,Math.PI/2);
+   block(ice,s*.315,.13,.916,.15,.05,.079);
+  }
+ }else{
  loft(dark,0,0,[[-2.32,.028,.032],[-1.1,.27,.18],[.25,.59,.29],[1.16,.45,.25],[1.44,.35,.16]]);
  loft(armor,0,.066,[[-2.36,.01,.01],[-1.28,.21,.111],[-.65,.34,.164],[.42,.5,.228],[.91,.39,.16]]);
  loft(hullMat,0,.115,[[-2.06,.027,.02],[-1.04,.164,.116],[.45,.37,.23],[1.11,.21,.09]]);
@@ -342,9 +375,9 @@ function buildHull(group,twin){
   panel(wingMat,s,[[.96,-.25],[1.92,1.01],[1.92,1.21],[1.54,.85]],.1,.042,.025);
   panel(strip,s,[[.57,-.70],[1.89,1.05],[1.86,1.06],[.57,-.64]],.145,.01,.025);
   panel(chrome,s,[[.77,.72],[1.84,1.19],[1.8,1.26],[.8,.95]],.04,.035);
-  const off=twin?.74:.35;
-  loft(hullMat,s*off,0,[[twin?-2.14:-1.09,.024,.04],[-.27,.185,.16],[.59,.249,.24],[1.17,.236,.21]]);
-  loft(armor,s*off,.08,[[twin?-2.14:-1.05,.01,.01,.0],[.02,.17,.115],[.91,.18,.16],[1.14,.135,.07]]);
+  const off=.35;
+  loft(hullMat,s*off,0,[[-1.09,.024,.04],[-.27,.185,.16],[.59,.249,.24],[1.17,.236,.21]]);
+  loft(armor,s*off,.08,[[-1.05,.01,.01,.0],[.02,.17,.115],[.91,.18,.16],[1.14,.135,.07]]);
   for(let i=0;i<6;i++)block(dark,s*off,.239-i*.004,.91-i*.084,.23,.025,.046);
   for(const [z,r,l,m] of [[1.15,.224,.29,dark],[1.29,.21,.055,chrome],[1.395,.185,.16,dark],[1.48,.172,.044,strip],[1.512,.137,.036,canopyMat]]){
    part(new THREE.CylinderGeometry(r*.97,r,l,12),m,s*off,0,z,Math.PI/2);
@@ -356,6 +389,7 @@ function buildHull(group,twin){
   block(ruby,s*1.885,.105,1.15,.083,.07,.4);
   block(strip,s*.175,.04,-1.41,.026,.02,.73,s*.18);
   for(let i=0;i<3;i++)block(wingMat,s*(1.16+i*.084),.155,.679+i*.053,.046,.009,.16,-s*.34);
+ }
  }
  for(const [m,v] of buckets){
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();
@@ -663,7 +697,14 @@ $('exitRace').onclick=()=>{
  $('resumeBtn').style.display='none';$('exitRace').hidden=true;$('slipTag').classList.remove('on');
  menu();
 };
-const classicHelp=$('msg').innerHTML;
+let previewAegis=false;
+const classicKey=()=>course===0?'nd-best':'nd-classic-'+course;
+function classicBest(){
+ try{best=parseFloat(localStorage.getItem(classicKey()))||0}catch{best=0}
+ showBest();
+}
+const classicTips=['Dodge asteroids and incoming craft.','Thread the gaps between drifting wrecks.','Dodge crossing waves of alien ships.'];
+
 const bestKey=()=> 'nd-rush-v3-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
 function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
@@ -672,18 +713,24 @@ function menu(){
  $('race').hidden=true;$('slipTag').classList.remove('on');
 
  $('mode').textContent=rush?'Rush  /  60s  ›':'Classic  /  Endless  ›';
- $('course').hidden=!rush;
+ $('course').hidden=false;
  $('course').textContent=courses[course]+'  ›';
  $('ttl').innerHTML='NEON<strong>DRIFT</strong>';
- $('msg').innerHTML=rush?'Follow the <b>gold trail</b> for 60 seconds. Drag to steer and use the stick to accelerate, or fly with your mouse and WASD.':classicHelp;
+ $('msg').innerHTML=rush?'Follow the <b>gold trail</b> for 60 seconds. Drag to steer and use the stick to accelerate, or fly with your mouse and WASD.':classicTips[course]+' Survive as long as you can. Drift and skim obstacles to recharge your shield.';
  $('sum').style.display='none';
  $('go').textContent=rush?'Launch Rush':'Launch';
  $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
  $('time').textContent=rush?'60':'0.0';
  $('best').textContent=rush?'Best '+record():'';
- if(!rush)showBest();
- $('rank').textContent=rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):'';
- renderer.setClearColor(rush?skies[course]:0x05010f);scene.fog.color.setHex(rush?skies[course]:0x05010f);
+ if(!rush)classicBest();
+ $('rank').textContent=rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):(best?'Best '+best.toFixed(1)+' s':'Endless survival');
+ if(meta.eq.ship==='aegis')$('rank').textContent+='  ·  Auto-shield';
+ if(previewAegis){
+  $('rank').textContent='Aegis-X  /  Preview only';
+  $('msg').innerHTML='<b>Auto-shield</b> saves you when charged. Unlock Aegis-X by surviving 200 seconds in Classic without using your shield.';
+  $('go').textContent='Fly Interceptor';
+ }
+ renderer.setClearColor(skies[course]);scene.fog.color.setHex(skies[course]);
 }
 $('mode').onclick=()=>{rush=!rush;menu()};
 $('course').onclick=()=>{course=(course+1)%3;menu()};
@@ -695,7 +742,7 @@ function resetRush(){
  gold.visible=false;
  $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
- if(!rush)showBest();
+ if(!rush)classicBest();
  cursorAim.active=false;lid=null;endStick();syncKeys();
 }
 function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
@@ -807,19 +854,30 @@ function finishRush(clear){
 
 function place(o,init){
  if(rush)return field(o,init);
- const r=rnd();o.t=r<.62?0:r<.82?1:2;
+ const r=rnd();
+ // Keep the original Debris Field distribution. Both new environments
+ // spawn relative to the pilot, allowing unrestricted turns in Classic.
+ o.t=course===1?(r<.18?1:2):course===2?(r<.45?0:r<.78?1:2):(r<.62?0:r<.82?1:2);
  o.e.visible=o.t!==0;o.m.geometry=G[o.t];o.m.material=BM[o.t];o.e.geometry=EG[o.t];o.e.material=EM[o.t];
  let x,y,z;
  if(o.t==0){const s=2+rnd()*7;x=s*(.7+rnd()*.6);y=s*(.7+rnd()*.6);z=s*(.7+rnd()*.6);}
  else if(o.t==1){x=y=z=2.6;}
  else{x=.8+rnd()*2.2;y=.4+rnd()*1.2;z=.8+rnd()*2.2;}
+ if(course===1&&o.t===2){x=2.6+rnd()*3.8;y=x*1.6;z=x;}
  o.m.scale.set(x,y,z);if(o.t==1)o.m.rotation.set(0,0,0);o.w=0;o.pv.set(0,0,0);o.r=Math.max(x,y,z)*RF[o.t];
  const R=rnd()<Math.min(.65,.3+time/150)?36:120,a=rnd()*6.283,rr=Math.sqrt(rnd())*R;
  const d=init?45+rnd()*(FAR-45):FAR*(.85+rnd()*.15);
  o.p.copy(P).addScaledVector(F,d).addScaledVector(Rt,Math.cos(a)*rr).addScaledVector(Up,Math.sin(a)*rr);
+ if(course===1&&o.t===2){
+  const side=rnd()<.5?-1:1;
+  o.p.copy(P).addScaledVector(F,d).addScaledVector(Rt,side*(o.r+10+rnd()*29)).addScaledVector(Up,(rnd()-.5)*88);
+ }else if(course===2&&o.t===1){
+  o.p.copy(P).addScaledVector(F,d).addScaledVector(Rt,(rnd()<.5?-1:1)*(24+rnd()*48)).addScaledVector(Up,(rnd()-.5)*55);
+ }
  o.s.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(2.2);o.sp=o.t==1?rnd()*5:o.t==2?10+rnd()*14:3+rnd()*9;
  const initSpd=o.t==1?(minLevelSpd+o.sp):o.sp;
  o.v.subVectors(P,o.p).normalize().multiplyScalar(initSpd).add(tmp.set(rnd()-.5,rnd()-.5,rnd()-.5).multiplyScalar(o.t==1?6:o.sp));
+ if(course===1&&o.t===2)o.v.multiplyScalar(.18);
 }
 function placeDust(i){
  tmp.copy(P).addScaledVector(F,15+rnd()*55).addScaledVector(Rt,(rnd()-.5)*70).addScaledVector(Up,(rnd()-.5)*70);
@@ -947,6 +1005,7 @@ function setPaused(p){
 }
 
 function start(){
+ if(previewAegis){previewAegis=false;refreshHangar();menu()}
  $('ov').classList.remove('home');
  resetRush();
  if(crashTimer){clearTimeout(crashTimer);crashTimer=null;}
@@ -970,7 +1029,7 @@ function crash(){
  if(rush)return finishRush(false);
  $('modes').hidden=false;
  meta.st.runs++;
- if(time>best){best=time;try{localStorage.setItem('nd-best',best)}catch(e){}}
+ if(time>best){best=time;try{localStorage.setItem(classicKey(),best)}catch(e){}}
  checkAchievements(true);
  saveMeta();
  refreshHangar();
@@ -1620,8 +1679,8 @@ function applyCosmetics(){
  // Ship chassis
  const isAegis=meta.eq.ship==='aegis'&&meta.unlocked.includes('ach_200noshield');
  if(!isAegis)meta.eq.ship='interceptor';
- ship0.visible=!isAegis;
- ship1.visible=isAegis;
+ ship0.visible=!(isAegis||previewAegis);
+ ship1.visible=isAegis||previewAegis;
 
  // Hull skin
  let h=HULLS.find(x=>x.id===meta.eq.hull)||HULLS[0];
@@ -1667,16 +1726,16 @@ function cycleItem(list,key){
  const avail=list.filter(x=>x.gold!=null?won(x.gold):!x.req||meta.unlocked.includes(x.req));
  const idx=avail.findIndex(x=>x.id===meta.eq[key]);
  meta.eq[key]=avail[(idx+1)%avail.length].id;
- saveMeta();applyCosmetics();refreshHangar();if(key==="ship"&&state==="ready")menu();
+ saveMeta();applyCosmetics();refreshHangar();if(key==='ship'&&state==='ready')menu();
 }
 
 function refreshHangar(){
  applyCosmetics();
- const sObj=SHIPS.find(x=>x.id===meta.eq.ship)||SHIPS[0];
+ const sObj=previewAegis?SHIPS[1]:SHIPS.find(x=>x.id===meta.eq.ship)||SHIPS[0];
  const hObj=HULLS.find(x=>x.id===meta.eq.hull)||HULLS[0];
  const pObj=PLUMES.find(x=>x.id===meta.eq.plume)||PLUMES[0];
  const shObj=SHIELDS.find(x=>x.id===meta.eq.shield)||SHIELDS[0];
- $('hShip').innerHTML='Ship: <b>'+(sObj.id==='aegis'?'Aegis-X [Auto-Shield]':'Interceptor')+'</b>';
+ $('hShip').innerHTML='Ship: <b>'+(sObj.id==='aegis'?'Aegis-X':'Interceptor')+'</b>';
  $('hShip').classList.toggle('perk',sObj.id==='aegis');
  $('hHull').innerHTML='Hull: <b>'+hObj.name+'</b>';
  $('hPlume').innerHTML='Plume: <b>'+pObj.name+'</b>';
@@ -1702,7 +1761,10 @@ function renderAchModal(){
  }).join('');
 }
 
-$('hShip').addEventListener('click',()=>cycleItem(SHIPS,'ship'));
+$('hShip').addEventListener('click',()=>{
+ if(meta.unlocked.includes('ach_200noshield'))cycleItem(SHIPS,'ship');
+ else{previewAegis=!previewAegis;refreshHangar();menu()}
+});
 $('hHull').addEventListener('click',()=>cycleItem(HULLS,'hull'));
 $('hPlume').addEventListener('click',()=>cycleItem(PLUMES,'plume'));
 $('hShield').addEventListener('click',()=>cycleItem(SHIELDS,'shield'));
@@ -1727,10 +1789,10 @@ function drawView(now){
  const home=state==='ready',a=innerWidth/innerHeight,tall=a<=1,t=now*.001;
  skyMat.uniforms.menuView.value=home?1:0;
  skyMat.uniforms.aspect.value=a;
- skyMat.uniforms.theme.value=rush?course:0;
+ skyMat.uniforms.theme.value=course;
  if(home){
   const h=2*Math.tan(cam.fov*Math.PI/360);
-  const dist=tall?5.72/(h*Math.min(a,.64)):10.45/(h*Math.min(a,1.76));
+  const dist=(ship1.visible?1.13:1)*(tall?5.72/(h*Math.min(a,.64)):10.45/(h*Math.min(a,1.76)));
   cam.position.set(0,0,dist);cam.rotation.set(0,0,0);
   P.set(0,.035*Math.sin(t*1.7),0);
   const sx=tall?0:.446,sy=tall?(innerHeight<711?.36:.305):.016;
@@ -1739,7 +1801,7 @@ function drawView(now){
   S.rotation.set(.65+Math.sin(t*.43)*.04,2.43+turn+.12*Math.sin(t*.41),.06,'XYZ');
   model.rotation.z=-.16+.035*Math.cos(t*.6);S.visible=true;
   for(const pl of [plumeL,plumeR]){
-   pl.core.position.z=.42;pl.outer.position.z=.82;pl.g.position.x=(pl===plumeL?-1:1)*(meta.eq.ship==='aegis'?.74:.35);
+   pl.core.position.z=.42;pl.outer.position.z=.82;pl.g.position.x=(pl===plumeL?-1:1)*(ship1.visible?.74:.35);
    pl.g.scale.z=.55+.045*Math.sin(t*14);
    pl.outer.scale.set(1,1,1);pl.core.scale.setScalar(1);pl.mid.scale.setScalar(1);
   }
