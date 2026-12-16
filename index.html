@@ -200,6 +200,7 @@ body:has(.home) #warp{display:none}
 #ov:not(.home) #genre{position:absolute;top:calc(var(--st) + 12px);left:12px;z-index:20}
 @media(max-aspect-ratio:1/1){.home .card{translate:none}.home #genre{right:0;top:calc(66px + var(--st));font-size:11px;padding:6px 8px}}
 @media(orientation:landscape) and (max-height:540px){#warp{bottom:calc(var(--sb) + 25px);right:calc(var(--sr) + 38px + min(96px,23vmin))}#ov:not(.home) #genre{margin:0 0 3px}}
+#mode.sw{color:#ffadbb;border-color:#ff637e99;background:linear-gradient(115deg,#571637cd,#251038de)}
 </style>
 </head>
 <body>
@@ -858,6 +859,131 @@ function classicBest(){
 }
 const classicTips=['Dodge asteroids and incoming craft.','Weave through wreckage beneath the orbital station.','Dodge incoming ships beneath the black hole.'];
 
+// Swarm shares the ship, damage, shield and obstacle pool with Classic.
+let swarm=false;
+const pool=obs.slice(),tones=[0xff2549,0xff9800,0xd252ff,0x269aff];
+const droneLines=tones.map(color=>new THREE.LineBasicMaterial({color,fog:false}));
+const droneHull=tones.map(color=>{
+ const m=BM[1].clone();m.emissiveMap=null;m.emissive.setHex(color);m.emissiveIntensity=.42;return m;
+});
+const haloShape=new THREE.TorusGeometry(.94,.036,5,32);
+const haloLights=tones.map(color=>new THREE.MeshBasicMaterial({color,fog:false,blending:THREE.AdditiveBlending,transparent:true}));
+const seek=new THREE.Vector3(),delta=new THREE.Vector3(),lead=new THREE.Vector3();
+const swarmKey=()=> 'nd-swarm-1-'+course+'-'+meta.eq.ship;
+function swarmBest(){try{return Number(localStorage.getItem(swarmKey()))||0}catch{return 0}}
+function swarmReset(){
+ if(!swarm){
+  if(obs.length&&obs[0].drone){
+   obs.length=0;obs.push(...pool);
+   for(const o of obs){o.drone=false;if(o.beacon)o.beacon.visible=o.halo.visible=false;}
+  }
+  return;
+ }
+ for(const o of pool)o.m.visible=false;
+ obs.length=0;
+ Object.assign(run,{serial:0,chain:0,peak:0,until:0,earned:0,collisions:0,pressure:0,turn:0});
+ for(let i=0;i<3;i++)obs.push(pool[i]);
+ $('meter').style.transform='scaleX(0)';
+}
+function spawnDrone(o,init,pincer=0){
+ const i=run.serial++,side=pincer||(i%2?1:-1);
+ const role=pincer?2:time<12?0:time<30?[0,1,0,1][i%4]:time<60?[2,1,0,1,2,0][i%6]:[2,1,3,0,1,2,0,3][i%8];
+ o.passed=-10;o.drone=true;o.role=role;o.side=side;o.t=1;o.w=0;o.age=0;o.lock=0;
+ o.m.geometry=G[1];o.m.material=droneHull[role];o.e.geometry=EG[1];o.e.material=droneLines[role];o.e.visible=true;
+ if(!o.beacon){
+  o.beacon=glow(tones[role],6);o.beacon.material.fog=false;
+  o.halo=new THREE.Mesh(haloShape,haloLights[role]);o.halo.rotation.x=Math.PI/2;
+  o.m.add(o.beacon,o.halo);
+ }
+ o.halo.material=haloLights[role];o.halo.visible=true;
+ o.beacon.visible=true;o.beacon.material.color.setHex(tones[role]);o.beacon.material.opacity=.64;
+ o.m.scale.setScalar(2.6);o.r=2.34;o.m.rotation.set(0,0,0);o.pv.set(0,0,0);
+ const a=i*2.4+sample()*.45, range=init?181+i*38:Math.min(243,106+speed*.64+sample()*41);
+ let x=Math.cos(a)*range*.13,y=Math.sin(a)*range*.12,z=range*.94;
+ if(role===2){x=side*range*.53;y*=.55;z=range*.78}
+ if(role===3){x=side*31;y*=.43;z=-52}
+ if(pincer){x=side*64;y=side*6;z=134}
+ o.p.copy(P).addScaledVector(F,z).addScaledVector(Rt,x).addScaledVector(Up,y);
+ o.v.subVectors(P,o.p).normalize().multiplyScalar(16);
+
+}
+function flyDrone(o,dt){
+ o.age+=dt;
+ delta.subVectors(o.p,P);
+ const d=delta.length(),ahead=delta.dot(F),role=o.role;
+ const pace=Math.max(speed,minLevelSpd)+6+Math.min(23,time*.26);
+ const eta=Math.min(1.55,d/Math.max(22,pace+speed*ahead/Math.max(1,d)));
+ const trail=role===3&&o.age<1.45;
+ const flank=role===2&&o.age<.7;
+ const v=trail?speed+12:role===3?pace+25:pace;
+ if(o.lock<=0){
+  seek.copy(P);
+  if(role===0&&ahead>0)seek.addScaledVector(F,Math.min(eta,.52)*speed*.81);
+  if(role===1||role===2&&!flank||Math.abs(run.turn)>2.4){
+   // Predict an arc rather than chasing the tail of a constant turn.
+   const theta=run.turn*eta*.5;
+   lead.copy(F).applyAxisAngle(worldY,theta);
+   seek.addScaledVector(lead,speed*eta*(Math.abs(theta)<.01?1:Math.sin(theta)/theta)).addScaledVector(Rt,sv*eta);
+  }
+  if(flank)seek.addScaledVector(Rt,o.side*36).addScaledVector(F,speed*.9);
+  if(trail)seek.addScaledVector(F,-19).addScaledVector(Rt,o.side*9);
+  seek.sub(o.p).normalize().multiplyScalar(v);
+  o.v.lerp(seek,1-Math.exp(-dt*(role===1?5:3.1)));
+  if(!trail&&!flank&&eta<(role===1?.43:.38))o.lock=.96;
+ }else o.lock-=dt;
+ o.beacon.scale.setScalar(Math.max(4.6,d*.055));
+ o.beacon.material.opacity=o.lock>0?1:.84+.15*Math.sin(o.age*7);
+ o.m.rotation.y+=dt*2.8;o.m.rotation.z=Math.sin(o.age*3)*.25;
+}
+const worldY=new THREE.Vector3(0,1,0);
+function swarmScore(){return Math.floor(time*10)+run.earned}
+function chainHit(p,pair){
+ if(state!=='play'||entry||grace||P.distanceToSquared(p)>55*55)return;
+ run.chain=time<run.until?Math.min(5,run.chain+1):1;
+ run.peak=Math.max(run.peak,run.chain);run.until=time+2.5;
+ run.earned+=(pair?100:25)*run.chain;
+ if(pair)run.collisions++;
+}
+function swarmStep(dt){
+ if(dt>0)run.turn+=(Math.max(-4,Math.min(4,(yawC-prevYaw)/dt))-run.turn)*Math.min(1,dt*6);
+ const target=Math.min(24,3+Math.floor(time/7)+(time>=30?2:0)+(time>=60?2:0)+(time>=90?2:0));
+ if(obs.length<target){
+  const pair=time>=30&&obs.length+1<target;
+  const o=pool[obs.length];obs.push(o);spawnDrone(o,false,pair?-1:0);
+  if(pair){const b=pool[obs.length];obs.push(b);spawnDrone(b,false,1)}
+ }
+ let closest=Infinity,cue='',near=0;
+ for(const o of obs){
+  delta.subVectors(o.p,P);
+  const d=delta.length(),f=delta.dot(F);
+  if(d<86)near++;
+  if(d<closest&&d<Math.min(100,53+speed*.5)&&delta.dot(o.v)-speed*f<0){
+   closest=d;
+   const x=delta.dot(Rt),y=delta.dot(Up);
+   cue=f>.91*d?'INCOMING':f<-.6*d?'↓ REAR':Math.abs(y)>Math.abs(x)?(y>0?'↑ ABOVE':'↓ BELOW'):(x>0?'RIGHT →':'← LEFT');
+  }
+ }
+ run.pressure=Math.min(1,near/7+obs.length/48);
+ const active=run.until>time;
+ const line=cue|| (time<30?'HUNT':time<60?'PINCER':time<90?'ENCIRCLEMENT':'OVERDRIVE');
+ const html='<strong>'+swarmScore()+' pts</strong><br><span style="color:'+(cue?'#ff8693':'#85edff')+'">'+line+'</span> · '+obs.length+' drones'+(active?' · ×'+run.chain:'');
+ if(run.status!==html){$('race').innerHTML=html;run.status=html}
+ $('meter').style.transform='scaleX('+(active?(run.until-time)/2.5:0)+')';
+}
+function finishSwarm(){
+ const n=swarmScore(),prev=swarmBest(),high=Math.max(n,prev);
+ $('best').textContent='Best '+high;
+ try{localStorage.setItem(swarmKey(),high)}catch{}
+ $('race').hidden=true;$('modes').hidden=false;
+ $('ttl').textContent='Swarm breach';
+ $('msg').innerHTML='<b>'+n+' pts</b> · '+time.toFixed(1)+' s · '+(n>prev?'New best':'Best '+high);
+ $('sum').style.display='grid';
+ $('sum').innerHTML=[['Drones down',alienKills],['Baited clashes',run.collisions],['Shield hits',runShieldKills],['Best chain','×'+run.peak]].map(([k,v])=>'<div class="sum-box"><span>'+k+'</span><b>'+v+'</b></div>').join('');
+ $('rank').textContent='Drone Swarm · Best '+high+' pts';
+ $('go').textContent='Retry Swarm';$('resumeBtn').style.display='none';
+ crashTimer=setTimeout(()=>{if(state==='over')$('ov').style.display='flex'},700);
+}
+
 const bestKey=()=> 'nd-rush-v3-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
 function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
@@ -866,18 +992,18 @@ function menu(){
  state='ready';$('exitRace').hidden=true;$('ov').classList.add('home');$('ov').style.display='block';
  $('race').hidden=true;$('slipTag').classList.remove('on');
 
- $('mode').textContent=rush?'Rush  /  60s  ›':'Classic  /  Endless  ›';
+ $('mode').classList.toggle('sw',swarm);$('mode').textContent=swarm?'Drone Swarm  ›':rush?'Rush  /  60s  ›':'Classic  /  Endless  ›';
  $('course').hidden=false;
  $('course').textContent=courses[course]+'  ›';
  $('ttl').innerHTML='NEON<strong>DRIFT</strong>';
- $('msg').innerHTML=rush?'Follow the <b>gold trail</b> for 60 seconds. Drag to steer and use the stick to accelerate, or fly with your mouse and WASD.':classicTips[course]+' Survive as long as you can. Drift and skim obstacles to recharge your shield.';
+ $('msg').innerHTML=swarm?'Only drones. Skim past drones to bait <b>collisions</b>. Chain nearby clashes and shield hits within 2.5s for up to <b>5×</b>.':rush?'Follow the <b>gold trail</b> for 60 seconds. Drag to steer and use the stick to accelerate, or fly with your mouse and WASD.':classicTips[course]+' Survive as long as you can. Drift and skim obstacles to recharge your shield.';
  $('sum').style.display='none';
- $('go').textContent=rush?'Launch Rush':'Launch';
+ $('go').textContent=swarm?'Launch Swarm':rush?'Launch Rush':'Launch';
  $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
  $('time').textContent=rush?'60':'0.0';
  $('best').textContent=rush?'Best '+record():'';
- if(!rush)classicBest();
- $('rank').textContent=rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):(best?'Best '+best.toFixed(1)+' s':'Endless survival');
+ if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
+ $('rank').textContent=swarm?('Best '+swarmBest()+' pts  ·  10 pts/s'):rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):(best?'Best '+best.toFixed(1)+' s':'Endless survival');
  if(meta.eq.ship==='aegis')$('rank').textContent+='  ·  Auto-shield';
  if(previewAegis){
   $('rank').textContent='Aegis-X  /  Preview only';
@@ -886,7 +1012,7 @@ function menu(){
  }
  renderer.setClearColor(skies[course]);scene.fog.color.setHex(skies[course]);
 }
-$('mode').onclick=()=>{rush=!rush;menu()};
+$('mode').onclick=()=>{const wasRush=rush;rush=!rush&&!swarm;swarm=wasRush;showGenre();menu()};
 $('course').onclick=()=>{course=(course+1)%3;menu()};
 function resetRush(){
  seed=193+course;spawnIndex=0;
@@ -894,9 +1020,9 @@ function resetRush(){
  run={nextAttack:14,points:0,furthest:0,distance:0,onTrail:0,streak:0,longest:0,bonus:0,shaves:0};
  $('slipTag').textContent=rush?'Slipstream':'Slipstream +Boost';
  gold.visible=false;
- $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
+ $('race').hidden=!rush&&!swarm;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
- if(!rush)classicBest();
+ if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
  clearAim();lid=null;endStick();syncKeys();
 }
 function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
@@ -1008,6 +1134,7 @@ function finishRush(clear){
 }
 
 function place(o,init){
+ if(swarm)return spawnDrone(o,init);
  if(rush)return field(o,init);
  const r=rnd();
  // Keep the original Debris Field distribution. Both new environments
@@ -1083,10 +1210,11 @@ function alienClash(a,b){
   }
  }
 
+ if(swarm&&time-Math.max(a.passed,b.passed)<2)chainHit(blastPos,true);
  alienKills+=2;
  runClashes++;
- if(!rush)meta.st.clashes++;
- saveMeta();
+ if(!rush&&!swarm)meta.st.clashes++;
+ if(!swarm)saveMeta();
  // Recycle both alien ships immediately
  place(a,false);
  place(b,false);
@@ -1133,11 +1261,12 @@ function alienShieldHit(a){
   }
  }
 
+ if(swarm)chainHit(blastPos,false);
  alienKills++;
  shieldKillsThisUse++;
  runShieldKills++;
- if(!rush)meta.st.shieldKills++;
- saveMeta();
+ if(!rush&&!swarm)meta.st.shieldKills++;
+ if(!swarm)saveMeta();
  place(a,false);
 }
 
@@ -1145,7 +1274,7 @@ function setPaused(p){
  if(p&&state==='play'){
   releaseControls();state='paused';$('exitRace').hidden=false;
   $('ttl').textContent='Paused';
-  $('msg').innerHTML='Warp (E) opens an escape route. Recharges in 20s.<br>Shield (Space) deflects hazards.';
+  $('msg').innerHTML=(swarm?'Red hunters · Orange interceptors · Violet flankers · Blue stalkers<br>Clash within 2s of a near miss +100 · Shield hit +25<br>':'')+'Warp (E) opens an escape route. Recharges in 20s.<br>Shield (Space) deflects hazards.';
   $('sum').style.display='none';
   $('go').textContent='Relaunch';
   $('resumeBtn').style.display='inline-block';
@@ -1171,7 +1300,7 @@ function start(){
  shaveCD=0;shaveBudget=0;shipPush.set(0,0,0);
  model.rotation.z=0;S.visible=true;orient();et=-1;shake=0;pcool=0;pt=0;pw.visible=false;boom.visible=ball.visible=false;shards.forEach(h=>h.m.visible=false);
  alienWaves.forEach(w=>{w.t=-1;w.m.visible=false;});
- obs.forEach(o=>place(o,true));for(let i=0;i<DN;i++)placeDust(i);
+ swarmReset();obs.forEach(o=>place(o,true));for(let i=0;i<DN;i++)placeDust(i);
  snapCam();
  $('sum').style.display='none';$('resumeBtn').style.display='none';$('ov').style.display='none';
  $('slipTag').classList.remove('on');
@@ -1182,6 +1311,7 @@ function crash(){
  state='over';$('exitRace').hidden=false;S.visible=false;speed=0;drafting=false;$('slipTag').classList.remove('on');
  explode(P,{scale:7,dur:1.8,color:0xffaa44,ballColor:0xff7a2a,shardC1:0x27397d,shardC2:0xff2d95});
  shake=1;boomSfx();
+ if(swarm)return finishSwarm();
  if(rush)return finishRush(false);
  $('modes').hidden=false;
  meta.st.runs++;
@@ -1208,6 +1338,15 @@ function crash(){
 function snapCam(){tmp.set(0,2.4,8.5).applyQuaternion(S.quaternion).add(P);cam.position.copy(tmp);cam.lookAt(P.x+F.x*14,P.y+F.y*14,P.z+F.z*14);}
 
 function update(dt){
+ // Resolve fast head-on passes on low frame rate devices.
+ if(swarm&&state==='play'&&dt>1/90){
+  const steps=Math.ceil(dt*90);
+  for(let i=0;i<steps&&state==='play';i++)advanceFrame(dt/steps);
+  return;
+ }
+ advanceFrame(dt);
+}
+function advanceFrame(dt){
  if(state==='paused'){
   if(shake>0){shake=Math.max(0,shake-dt*1.4);cam.rotation.z+=(rnd()-.5)*.1*shake;cam.rotation.x+=(rnd()-.5)*.06*shake;}
   return;
@@ -1228,7 +1367,8 @@ function update(dt){
 
   if(rush&&time>=60){time=60;$('time').textContent='0';finishRush(true);return}
   if(warpCool>0)warpStep(dt);
-  if(rush)chase(dt);
+  if(swarm)swarmStep(dt);
+  else if(rush)chase(dt);
   else
   for(const o of obs){
    if(o.t==1){
@@ -1255,7 +1395,7 @@ function update(dt){
   if(entry<=0)P.addScaledVector(F,speed*dt).addScaledVector(Rt,sv*dt).addScaledVector(shipPush,dt);
   shipPush.multiplyScalar(Math.max(0,1-dt*3.2));
 
-  if(!rush&&driftFactor>.35)meta.st.drift+=dt*driftFactor;
+  if(!rush&&!swarm&&driftFactor>.35)meta.st.drift+=dt*driftFactor;
   if(y>.4)runBoostTime+=dt;
   if(y<-.4)runBrakeTime+=dt;
   if(Math.abs(stick.x)<.05&&Math.abs(stick.y)<.05)runIdleTime+=dt;
@@ -1283,7 +1423,8 @@ function update(dt){
  // Move obstacles & check player collisions / shaves
  for(let i=0;i<obs.length;i++){
   const o=obs[i];
-  if(o.t==1){
+  if(swarm){if(state!=='play')break;flyDrone(o,dt)}
+  else if(o.t==1){
    const alienSpd=minLevelSpd+o.sp;
    tmp.subVectors(P,o.p).normalize().multiplyScalar(alienSpd);
    // Steer away from nearby debris/aliens so aliens weave around rocks and mostly avoid each other
@@ -1323,7 +1464,7 @@ function update(dt){
   // Aegis-X Twin-Hull Special Ability: Reactive Auto-Shield on imminent hull collision when Shield is ready
   if(state==='play'&&pt<=0&&pcool<=0&&meta.eq.ship==='aegis'&&d2<rr*rr){
    autoSaveCount++;
-   if(!rush)meta.st.autoSaves++;
+   if(!rush&&!swarm)meta.st.autoSaves++;
    pulse(true);
    tmp.subVectors(o.p,P);
   }
@@ -1343,28 +1484,30 @@ function update(dt){
     // Reflect incoming velocity outward if still heading toward player
     const vn=o.v.x*nx+o.v.y*ny+o.v.z*nz;
     if(vn<0){o.v.x-=2*vn*nx;o.v.y-=2*vn*ny;o.v.z-=2*vn*nz;}
-    runDeflects++;if(!rush)meta.st.deflects++;
-    if(!o.w){o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);}
+    runDeflects++;if(!rush&&!swarm)meta.st.deflects++;
+    if(!o.w){o.w=1;shaveCount++;if(!rush&&!swarm)meta.st.shaves++;whoosh(o,tmp);}
     if(AC)osc('triangle',760,AC.currentTime,.14,.14,sfxBus,1240);
     shake=Math.max(shake,.16);
    }
   }else if(state==='play'&&d2Now<rr*rr){crash();return;}
   else if(state==='play'&&!o.w&&d2Now<(o.r+11)*(o.r+11)){
-   if(rush)shave();
-   o.w=1;shaveCount++;if(!rush)meta.st.shaves++;whoosh(o,tmp);
+   if(swarm)o.passed=time;else if(rush)shave();
+   o.w=1;shaveCount++;if(!rush&&!swarm)meta.st.shaves++;whoosh(o,tmp);
    if(pcool>0&&shaveCD<=0){
     const trim=Math.min(1.2+driftFactor*1.8,shaveBudget);
     pcool=Math.max(0,pcool-trim);
     shaveBudget-=trim;shaveCD=.35;
    }
   }
-  if((!rush||state==='play')&&state!=='ready'&&(rush?(o.p.z-P.z>70||P.z-o.p.z>FAR*1.25):(d2>FAR*FAR*1.3||tmp.dot(F)<-70)))place(o,false);
+  if(swarm){
+   if(d2>FAR*FAR*1.1||o.age>10||(tmp.dot(F)<-200&&o.role!==3))place(o,false);
+  }else if((!rush||state==='play')&&state!=='ready'&&(rush?(o.p.z-P.z>70||P.z-o.p.z>FAR*1.25):(d2>FAR*FAR*1.3||tmp.dot(F)<-70)))place(o,false);
  }
 
  // Pairwise obstacle collisions:
  // 1) Alien + Alien -> mid-air detonation
  // 2) Non-alien + Non-alien (asteroids & space junk) -> elastic bounce + separation
- if(state!=='ready'&&(!rush||state==='play')){
+ if(state!=='ready'&&((!swarm&&!rush)||state==='play')){
   for(let i=0;i<obs.length;i++){
    const a=obs[i];
    for(let j=i+1;j<obs.length;j++){
@@ -1423,7 +1566,7 @@ function update(dt){
  if(shake>0){shake=Math.max(0,shake-dt*1.4);cam.rotation.z+=(rnd()-.5)*.1*shake;cam.rotation.x+=(rnd()-.5)*.06*shake;}
  stars.position.copy(cam.position);
  boomUpdate(dt);audioUpdate(dt);pulseUpdate(dt);
- if(state==='play'&&!rush)checkAchievements();
+ if(state==='play'&&!rush&&!swarm)checkAchievements();
  toastUpdate(dt);
 }
 
@@ -1490,13 +1633,16 @@ function audioInit(){
 // Original 144 BPM arrangement. Both grooves share a 16th-note grid.
 // Cache short drum and synth samples; schedule by audio clock, not game frames.
 const stepSec=60/144/4,bank=new Map(),voices=new Set();
-const genres=['Techno','Dubstep','SFX only'];
+let swarmGenre=3;
+try{const v=localStorage.getItem('nd-swarm-groove');if(v!==null&&[0,1,2,3].includes(+v))swarmGenre=+v;
+ else if(localStorage.getItem('nd-groove')==='2')swarmGenre=2}catch{}
+const genres=['Techno','Dubstep','SFX only','Industrial'];
 let genre=0;
 try{genre=Number(localStorage.getItem('nd-groove'))||0}catch{}
 if(!genres[genre])genre=0;
 function showGenre(){
- $('genre').textContent='♫  '+genres[genre]+'  ›';
- $('genre').setAttribute('aria-label','Soundtrack: '+genres[genre]+'. Tap to change');
+ $('genre').textContent='♫  '+genres[swarm?swarmGenre:genre]+'  ›';
+ $('genre').setAttribute('aria-label','Soundtrack: '+genres[swarm?swarmGenre:genre]+'. Tap to change');
 }
 showGenre();
 function cutMusic(){
@@ -1504,8 +1650,8 @@ function cutMusic(){
  voices.clear();
 }
 $('genre').onclick=()=>{
- genre=(genre+1)%3;showGenre();cutMusic();
- try{localStorage.setItem('nd-groove',genre)}catch{}
+ if(swarm)swarmGenre=(swarmGenre+1)%4;else genre=(genre+1)%3;showGenre();cutMusic();
+ try{localStorage.setItem(swarm?'nd-swarm-groove':'nd-groove',swarm?swarmGenre:genre)}catch{}
 };
 function instrument(name,note,len){
  const hz=m2f(note),sr=32000,dur=len*stepSec,buf=AC.createBuffer(1,Math.ceil(sr*dur),sr);
@@ -1559,8 +1705,21 @@ const hooks=[
  [12,-1,-1,15,-1,14,-1,12,-1,-1,19,-1,22,-1,-1,14]
 ];
 function playStep(s,b,t,d){
- if(genre===2)return;
- const section=b%32,half=genre===1,fill=b%8===7,breakdown=section===16||section===17;
+ const track=swarm?swarmGenre:genre;
+ if(track===2)return;
+ if(track===3){
+  const heat=run.pressure||0,base=[29,30,28][course]+[0,0,-2,3][(b>>1)%4];
+  if((b%2?[0,6,11]:[0,3,10]).includes(s))hit('kick',0,3,t,.87);
+  if(s===8){hit('snap',0,3,t,.72);hit('wash',0,3,t,.16)}
+  if(s%2===0||heat>.68)hit('hat',0,.66,t,s%2?.08:.13+heat*.08);
+  if(s===1||s===4||s===9||s===12)hit(s===4||s===12?'growl':'wob',base+(s===9?12:0),s===12?4:3,t,.45+.08*heat);
+  if(s===0&&b%4===0)hit('keys',base+19,7,t,.16);
+  if(heat>.36&&(s===7||s===15))hit('lead',base+(s===7?31:24),1,t,.15);
+  if(heat>.62&&s===14)hit('snap',0,2,t,.29);
+  if(s===0&&b%8===7)hit('riser',0,16,t,.29);
+  return;
+ }
+ const section=b%32,half=track===1,fill=b%8===7,breakdown=section===16||section===17;
  const root=[29,30,28][course],chord=[0,-4,-9,-2][(b>>1)%4],bass=root+(chord===-9?3:chord);
  const key=root+chord+24,weak=s%4;
  const snare=half?s===8:s===4||s===12;
