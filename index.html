@@ -456,9 +456,9 @@ const noiseMap=new THREE.DataTexture(grains,256,256,THREE.RGBAFormat);
 noiseMap.wrapS=noiseMap.wrapT=THREE.RepeatWrapping;
 noiseMap.magFilter=noiseMap.minFilter=THREE.LinearFilter;noiseMap.needsUpdate=true;
 const skyMat=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,side:THREE.BackSide,
- uniforms:{shift:{value:new THREE.Vector2()},grain:{value:noiseMap},theme:{value:0},aspect:{value:1},menuView:{value:1}},
+ uniforms:{clock:{value:0},shift:{value:new THREE.Vector2()},grain:{value:noiseMap},theme:{value:0},aspect:{value:1},menuView:{value:1}},
  vertexShader:`varying vec3 ray;void main(){ray=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
- fragmentShader:`varying vec3 ray;uniform sampler2D grain;uniform vec2 shift;uniform float theme,aspect,menuView;
+ fragmentShader:`varying vec3 ray;uniform sampler2D grain;uniform vec2 shift;uniform float theme,aspect,menuView,clock;
  float n(vec2 p){return texture2D(grain,p/256.).r;}
  float fb(vec2 p){return n(p)*.49+n(p*2.2)*.26+n(p*4.9)*.14+n(p*10.7)*.075+n(p*23.)*.035;}
  void main(){
@@ -477,8 +477,50 @@ const skyMat=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,side:THR
  float tall=1.-smoothstep(.83,1.18,aspect);
  vec2 pos=mix(vec2(-.54,.52),mix(vec2(.54,.32),vec2(.36,.64),tall),menuView);
  float radius=mix(.29,mix(.46,.39,tall),menuView);
+  if(theme>1.5){
+   pos=mix(mix(vec2(-.47,.34),vec2(-.102,.445),tall),mix(vec2(.475,.33),vec2(.17,.552),tall),menuView);
+   radius=mix(mix(.151,.128,tall),mix(.185,.149,tall),menuView);
+  }
  vec2 q=(p-pos)/radius;
  float r=length(q);
+ if(theme>1.5){
+  // Edge-on accretion flow. Warp the far side over and under the shadow,
+  // with a narrow photon ring and a brighter approaching limb.
+  vec2 b=mat2(.973,-.23,.23,.973)*q;
+  float rho=max(.001,length(b));
+  float phi=atan(b.y,b.x);
+  float spin=clock*.13;
+  float glow=exp(-abs(rho-1.)*2.4);
+  vec3 hot=vec3(1.,.39,.105),white=vec3(1.,.87,.59);
+  float dop=clamp(.94-.34*b.x/rho,.5,1.4);
+  col+=vec3(.56,.088,.025)*glow*dop;
+  col+=hot*.085*exp(-abs(b.y)*1.75)*exp(-rho*.26);
+  if(rho<5.){
+   float belt=length(vec2(b.x,b.y*6.6));
+   float arcR=rho+.155*max(0.,-b.y);
+   float loop=exp(-abs(arcR-1.23)*8.5);
+   float f=fb(vec2(arcR*37.,5.*sin(phi+spin)+arcR*12.));
+   float lens=loop*(.38+1.45*f)*(.45+.62*abs(b.y)/rho);
+   float detail=fb(vec2(belt*7.,b.x*1.5-spin*3.));
+   float waves=.74+.21*sin(24.*belt+4.*detail)+.12*cos(40.*belt-7.*detail);
+   float fade=(1.-smoothstep(1.2,4.9,belt));
+   float disk=fade*(.46+detail*1.44)*waves;
+   float foreground=smoothstep(-.03,.03,-b.y);
+   disk*=mix(smoothstep(1.,1.75,abs(b.x)),smoothstep(1.04,1.5,belt),foreground);
+   float flare=exp(-abs(b.y+.24)*7.5)*exp(-abs(b.x)*.59);
+   float light=dop*(disk+lens*.94+flare*.68);
+   col=mix(vec3(.002,.001,.007),col,smoothstep(.99,1.035,rho));
+   col+=mix(hot,white,smoothstep(.59,1.65,light))*light*1.13;
+   col+=white*1.38*exp(-abs(rho-1.)*89.);
+   col+=hot*.45*exp(-abs(rho-1.)*24.);
+  }
+  col+=vec3(.75,.25,.055)*exp(-abs(b.y+.25)*38.)*exp(-abs(b.x)*.62);
+ }else if(theme>.5){
+  vec2 shipPos=mix(mix(vec2(-.49,.32),vec2(-.088,.40),tall),mix(vec2(.49,.315),vec2(.165,.55),tall),menuView);
+  vec2 diff=p-shipPos;
+  col+=vec3(.025,.56,.62)*exp(-length(diff)*4.7);
+  col+=vec3(.04,.23,.27)*exp(-abs(diff.y+.28*diff.x)*19.)*exp(-length(diff)*2.);
+ }else{
  float shine=max(0.,dot(normalize(q+vec2(.0001)),vec2(-.89,-.45)));
  col+=ice*exp(-abs(r-1.)*7.)*(.11+.58*shine);
  vec2 a=mat2(.947,-.321,.321,.947)*q;
@@ -498,6 +540,7 @@ const skyMat=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,side:THR
  if(r>=1.||a.y<0.)col+=mix(ice,vec3(.9,.74,1.),.44)*rings*bands*(.76+menuView*.53);
  col+=vec3(.64,.89,1.)*exp(-abs(r-1.)*145.)*(.22+shine);
  col+=vec3(.74,.93,1.)*.007/(.015+length((q-vec2(-.89,-.458))*vec2(.6,1.9)));
+ }
  gl_FragColor=vec4(col*mix(.67,1.,menuView),1.);
  }`});
 const skyDome=new THREE.Mesh(new THREE.SphereGeometry(830,40,25),skyMat);
@@ -511,13 +554,112 @@ sparkCloud.setAttribute('position',new THREE.Float32BufferAttribute(skyDots,3));
 const stars=new THREE.Points(sparkCloud,new THREE.PointsMaterial({color:0xcddaff,size:1.6,sizeAttenuation:false,transparent:true,opacity:.77,depthWrite:false,fog:false}));
 stars.material.onBeforeCompile=shader=>{
  for(const name of ['theme','aspect','menuView','shift'])shader.uniforms[name]=skyMat.uniforms[name];
- shader.vertexShader='uniform float aspect,menuView;uniform vec2 shift;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+ shader.vertexShader='uniform float theme,aspect,menuView;uniform vec2 shift;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
   float tall=1.-smoothstep(.83,1.18,aspect);
   vec2 pos=mix(vec2(-.54,.52),mix(vec2(.54,.32),vec2(.36,.64),tall),menuView);
   float radius=mix(.29,mix(.46,.39,tall),menuView);
-  if(length(position.xy/max(.01,-position.z)+shift-pos)<radius)gl_Position=vec4(2.,2.,2.,1.);`);
+  if(theme>1.5){
+   pos=mix(mix(vec2(-.47,.34),vec2(-.102,.445),tall),mix(vec2(.475,.33),vec2(.17,.552),tall),menuView);
+   radius=mix(mix(.151,.128,tall),mix(.185,.149,tall),menuView);
+  }
+  if((theme<.5||theme>1.5)&&length(position.xy/max(.01,-position.z)+shift-pos)<radius)gl_Position=vec4(2.,2.,2.,1.);`);
 };
 stars.frustumCulled=false;scene.add(stars);
+// The Shipyard is distant scenery. Its spin and sky position are independent
+// of the active debris pool. Batch static structures into two meshes per rotor.
+const yard=new THREE.Group(),dockRotor=new THREE.Group();
+yard.add(dockRotor);scene.add(yard);
+function buildDock(root,rotor){
+ const metal=[],lights=[],tau=Math.PI*2;
+ const steel=0x566780,slate=0x273249,trim=0x98abc0,teal=0x63ffff,amber=0xff9952;
+ function part(g,c,x,y,z,spin=0,lit=false,tilt=0){
+  if(g.index)g=g.toNonIndexed();
+  g.rotateX(tilt);g.rotateY(spin);g.translate(x,y,z);
+  const bin=lit?lights:metal;
+  const tint=new THREE.Color(c),v=g.attributes.position;
+  for(let i=0;i<v.count;i++)bin.push(v.getX(i),v.getY(i),v.getZ(i),tint.r,tint.g,tint.b);
+ }
+ const block=(x,y,z,w,h,d,c,b=0,l=false)=>part(new THREE.BoxGeometry(w,h,d),c,x,y,z,b,l);
+ const tube=(y,top,bot,h,c,l=false)=>part(new THREE.CylinderGeometry(top,bot,h,20),c,0,y,0,0,l);
+ const rim=(r,y,t,c,l=false)=>part(new THREE.TorusGeometry(r,t,6,96),c,0,y,0,0,l,Math.PI/2);
+ function radial(angle,r,y,w,h,d,c,lit=false){
+  block(r*Math.sin(angle),y,r*Math.cos(angle),w,h,d,c,angle,lit);
+ }
+ if(rotor){
+  rim(1,0,.057,slate);rim(1,.055,.022,trim);rim(.93,-.04,.014,steel);
+  rim(1.066,-.033,.006,teal,true);rim(.91,.028,.005,teal,true);
+  rim(.58,0,.022,steel);rim(.58,.023,.005,amber,true);
+  for(let i=0;i<72;i++){
+   const a=tau*i/72;
+   radial(a,1,0,.081,i%6===0?.157:.097,.13,i%3===0?trim:steel);
+   radial(a,1.069,.015,.069,.039,.012,slate);
+   radial(a,1.077,.017,i%3?.058:.021,.009,.005,i%4?teal:amber,true);
+   if(i%6===0){
+    radial(a,.961,.068,.091,.081,.26,slate);
+    radial(a,1.01,.116,.065,.02,.105,trim);
+    radial(a,1.045,.133,.032,.012,.018,amber,true);
+    radial(a,.54,0,.051,.043,.83,slate);
+    radial(a,.55,.024,.014,.006,.73,trim);
+    radial(a,.785,.024,.012,.009,.13,teal,true);
+   }
+  }
+ }else{
+  tube(.02,.092,.108,1.32,slate);
+  tube(.37,.132,.253,.35,steel);tube(-.37,.247,.116,.32,steel);
+  for(const s of [-1,1]){
+   tube(.19*s,.29,.29,.084,slate);
+   tube(.23*s,.272,.272,.017,teal,true);
+   tube(.31*s,.19,.19,.079,trim);
+   tube(.56*s,.126,.126,.13,slate);
+   tube(.59*s,.131,.131,.019,amber,true);
+   tube(.69*s,.065,.068,.204,steel);
+   tube(.81*s,.027,.036,.13,trim);
+   tube(.95*s,.008,.008,.21,trim);
+   tube(1.06*s,.012,.012,.023,amber,true);
+   for(let i=0;i<8;i++){
+    const a=tau*i/8;
+    radial(a,.136,.41*s,.048,.246,.053,slate);
+    radial(a,.165,.41*s,.014,.159,.006,teal,true);
+   }
+   block(s*.32,.513,0,.51,.031,.035,trim);
+   for(let j=0;j<5;j++){
+    block(s*(.23+j*.08),.52,0,.073,.018,.33,0x23476c);
+    block(s*(.23+j*.08),.52,.17,.071,.014,.009,0x83cdff,true);
+   }
+  }
+  for(let i=0;i<12;i++){
+   const a=tau*i/12;
+   radial(a,.208,0,.08,.36,.102,steel);
+   radial(a,.262,0,.035,.17,.012,slate);
+   radial(a,.272,0,.011,.12,.012,amber,true);
+  }
+ }
+ for(const bin of [metal,lights]){
+  const g=new THREE.BufferGeometry(),data=new THREE.InterleavedBuffer(new Float32Array(bin),6);
+  g.setAttribute('position',new THREE.InterleavedBufferAttribute(data,3,0));
+  g.setAttribute('color',new THREE.InterleavedBufferAttribute(data,3,3));
+  g.computeVertexNormals();
+  const m=bin===lights?new THREE.MeshBasicMaterial({vertexColors:true,fog:false}):new THREE.MeshPhongMaterial({vertexColors:true,fog:false,emissive:0x040d17,shininess:20});
+  root.add(new THREE.Mesh(g,m));
+ }
+}
+let dockBuilt=false;
+function vista(home,tall,t){
+ skyMat.uniforms.clock.value=t;
+ yard.visible=course===1;
+ if(!yard.visible)return;
+ if(!dockBuilt){buildDock(yard,false);buildDock(dockRotor,true);dockBuilt=true}
+ const shift=skyMat.uniforms.shift.value;
+ const x=home?(tall?.165:.49):(tall?-.088:-.49);
+ const y=home?(tall?.55:.315):(tall?.40:.32);
+ const size=home?(tall?.26:.317):(tall?.249:.295);
+ yard.position.copy(cam.position);
+ yard.position.x+=430*(x-shift.x);yard.position.y+=430*(y-shift.y);yard.position.z-=430;
+ yard.scale.setScalar(size*430);
+ yard.rotation.set(.39,.06,-.29,'ZXY');
+ dockRotor.rotation.y=t*.038;
+}
+
 const backLight=new THREE.DirectionalLight(0x75cdff,.8);
 backLight.position.set(2,2,-4);scene.add(backLight);
 const apronLight=new THREE.DirectionalLight(0xff5798,.72);apronLight.position.set(-3,.3,2);scene.add(apronLight);
@@ -663,7 +805,7 @@ function orient(){eu.set(pitchC,yawC,0);S.quaternion.setFromEuler(eu);
  F.set(0,0,-1).applyQuaternion(S.quaternion);Rt.set(1,0,0).applyQuaternion(S.quaternion);Up.set(0,1,0).applyQuaternion(S.quaternion);}
 
 // Rush 3 • Follow the courier
-const courses=['Debris Field','The Shipyard','Ion Crossing'];
+const courses=['Debris Field','The Shipyard','Black Hole'];
 const skies=[0x090421,0x031727,0x180620];
 let rush=true, course=0, run, seed, spawnIndex;
 const gold=new THREE.Group(), craft=new THREE.Group();
@@ -703,7 +845,7 @@ function classicBest(){
  try{best=parseFloat(localStorage.getItem(classicKey()))||0}catch{best=0}
  showBest();
 }
-const classicTips=['Dodge asteroids and incoming craft.','Thread the gaps between drifting wrecks.','Dodge crossing waves of alien ships.'];
+const classicTips=['Dodge asteroids and incoming craft.','Weave through wreckage beneath the orbital station.','Dodge incoming ships beneath the black hole.'];
 
 const bestKey=()=> 'nd-rush-v3-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
@@ -1814,7 +1956,7 @@ function drawView(now){
  }
  for(const o of obs)o.m.visible=!home;
  dust.visible=!home;
- skyDome.position.copy(cam.position);apronLight.intensity=home?.72:.44+.12*Math.min(1,speed/120);backLight.intensity=home?.8:drafting?1.16:.82;
+ vista(home,tall,t);skyDome.position.copy(cam.position);apronLight.intensity=home?.72:.44+.12*Math.min(1,speed/120);backLight.intensity=home?.8:drafting?1.16:.82;
  flare.visible=shock.visible=!home&&et>=0&&et<.72;
  if(flare.visible){
   flare.position.copy(ball.position);shock.position.copy(ball.position);
