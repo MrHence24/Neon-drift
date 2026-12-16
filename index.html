@@ -897,7 +897,7 @@ function resetRush(){
  $('race').hidden=!rush;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
  if(!rush)classicBest();
- cursorAim.active=false;lid=null;endStick();syncKeys();
+ clearAim();lid=null;endStick();syncKeys();
 }
 function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 function field(o,init){
@@ -1143,7 +1143,7 @@ function alienShieldHit(a){
 
 function setPaused(p){
  if(p&&state==='play'){
-  state='paused';$('exitRace').hidden=false;
+  releaseControls();state='paused';$('exitRace').hidden=false;
   $('ttl').textContent='Paused';
   $('msg').innerHTML='Warp (E) opens an escape route. Recharges in 20s.<br>Shield (Space) deflects hazards.';
   $('sum').style.display='none';
@@ -1329,6 +1329,7 @@ function update(dt){
   }
   const d2Now=tmp.lengthSq();
   if(state==='play'&&pt>0&&d2Now<sr*sr){
+   shieldContact(tmp);
    if(o.t===1){
     alienShieldHit(o);
     continue;
@@ -1639,17 +1640,62 @@ document.addEventListener('visibilitychange',()=>{
 
 // Pulse: 3-second deflection shield (shoves hazards away & detonates alien craft on contact)
 const SHIELD_R=3.6,SHIELD_DUR=3.0,PCD=10;let pcool=0,pt=0;
-const pw=new THREE.Group();
-const pwWire=new THREE.Mesh(
- new THREE.IcosahedronGeometry(SHIELD_R,2),
- new THREE.MeshBasicMaterial({color:0x00f0ff,wireframe:true,transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false,fog:false})
-);
-const pwShell=new THREE.Mesh(
- new THREE.SphereGeometry(SHIELD_R*.98,20,14),
- new THREE.MeshBasicMaterial({color:0x00f0ff,transparent:true,opacity:.14,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide})
-);
-pw.add(pwWire,pwShell);
+// One translucent surface. Use the camera-facing hemisphere so the lattice
+// stays legible through tight turns and doesn't double up across the hull.
+const fieldFX={
+ rimTint:{value:new THREE.Color(0x00f0ff)},cellTint:{value:new THREE.Color(0x00f0ff)},
+ age:{value:0},hitAge:{value:2},strike:{value:new THREE.Vector3(0,1,0)}
+};
+const pw=new THREE.Mesh(new THREE.SphereGeometry(SHIELD_R,64,40),new THREE.ShaderMaterial({
+ uniforms:fieldFX,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
+ vertexShader:`
+ varying vec3 surface,contact; varying float radiusRatio;
+ uniform vec3 strike;
+ void main(){
+   vec3 front=normalize(-modelViewMatrix[3].xyz);
+   vec3 right=normalize(cross(vec3(0.,1.,0.),front));
+   mat3 basis=mat3(right,cross(front,right),front);
+   radiusRatio=length(position)*length(modelViewMatrix[0].xyz)/max(.01,length(modelViewMatrix[3].xyz));
+   surface=(normalMatrix*normal)*basis;
+   contact=(mat3(viewMatrix)*strike)*basis;
+   gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`,
+ fragmentShader:`
+ varying vec3 surface,contact; varying float radiusRatio;
+ uniform vec3 rimTint,cellTint;
+ uniform float age,hitAge;
+ void main(){
+   vec3 n=normalize(surface);
+   float facing=max(0.,dot(n,normalize(vec3(0.,0.,1.)-n*radiusRatio)));
+   float edge=1.-facing;
+   float phase=atan(n.y,n.x+.00001);
+   vec2 p=n.xy*(5.9+1.6*edge);
+   p.y+=age*.38;
+   vec2 grid=vec2(1.73205,1.);
+   vec2 a=mod(p,grid)-grid*.5,b=mod(p+grid*.5,grid)-grid*.5;
+   vec2 q=abs(dot(a,a)<dot(b,b)?a:b);
+   float d=.5-max(q.y,dot(q,vec2(.866025,.5)));
+   float seam=1.-smoothstep(.005,.037,d);
+   float sweep=exp(-24.*abs(n.y-1.2+2.4*fract(age*.75)));
+   float spark=pow(.5+.5*cos(phase*3.-age*5.),8.);
+   float band=exp(-65.*abs(facing-.24))*smoothstep(.1,.23,sin(phase*24.+age*3.));
+   float wake=exp(-age*7.);
+   float r=length(n-vec3(contact.xy,abs(contact.z)));
+   float wave=exp(-16.*abs(r-hitAge*2.65))+exp(-4.*r);
+   float shock=wave*max(0.,1.-hitAge*1.6);
+   vec3 light=cellTint*(.015+.09*edge+.10*sweep+.26*wake+seam*(.09+.34*edge+.52*sweep+.48*wake));
+   light+=rimTint*(pow(edge,3.)*(.72+spark)+band*.57+shock*(.85+seam));
+   light+=vec3(.82,.97,1.)*(pow(edge,9.)*(.74+spark)+shock*.65+band*.18);
+   gl_FragColor=vec4(light,smoothstep(0.,.36,3.-age));
+ }`
+}));
 pw.visible=false;pw.frustumCulled=false;scene.add(pw);
+function shieldContact(delta){
+ const dir=fieldFX.strike.value;
+ dir.copy(delta).normalize();
+ if(!dir.lengthSq())dir.set(0,1,0);
+ fieldFX.hitAge.value=0;
+}
 // Emergency wormhole. Entry protects the pilot immediately. Warp distance
 // is excluded from scoring and the exit clears a short flight corridor.
 const portalReady=true;
@@ -1750,12 +1796,14 @@ function pulse(isAuto=false){
  if(state!=='play'||entry>0||pcool>0||pt>0)return;
  pcool=PCD;pt=SHIELD_DUR;shieldKillsThisUse=0;
  if(!isAuto)pulseUses++;
+ fieldFX.age.value=0;fieldFX.hitAge.value=2;
  pw.visible=true;pw.position.copy(P);pw.scale.setScalar(1);shake=Math.max(shake,isAuto?.45:.28);
  // Initial activation push for anything already inside the bubble
  for(let i=obs.length-1;i>=0;i--){
   const o=obs[i];
   tmp.subVectors(o.p,P);const d=tmp.length(),sr=o.r+SHIELD_R;
   if(d<sr){
+   shieldContact(tmp);
    if(o.t===1){alienShieldHit(o);}
    else{
     const nx=d>.001?tmp.x/d:0,ny=d>.001?tmp.y/d:1,nz=d>.001?tmp.z/d:0;
@@ -1778,13 +1826,10 @@ function pulseUpdate(dt){
   pt=Math.max(0,pt-dt);
   pw.visible=true;
   pw.position.copy(P);
-  const pulsePop=pt>SHIELD_DUR-.2?1+((SHIELD_DUR-pt)/.2)*.08:1+Math.sin(pt*18)*.03;
-  pw.scale.setScalar(pulsePop);
-  const fade=pt<.6?pt/.6:1;
-  pwWire.material.opacity=.55*fade;
-  pwShell.material.opacity=.14*fade;
-  pwWire.rotation.y+=dt*2.4;
-  pwWire.rotation.x+=dt*1.1;
+  const age=SHIELD_DUR-pt;
+  fieldFX.age.value=age;
+  fieldFX.hitAge.value+=dt;
+  pw.scale.setScalar(1-.34*Math.exp(-age*15)*Math.cos(age*22));
   if(pt===0)pw.visible=false;
  }else if(pt<=0){
   pt=0;pw.visible=false;
@@ -1823,9 +1868,19 @@ function syncKeys(){
 }
 
 const stickEl=$('stick'),knob=$('knob');let sid=null,lid=null,lx=0,ly=0,cursorAim={active:false,nx:0,ny:0};
-function isDesktopPointer(e){return e.pointerType==='mouse'||(!navigator.maxTouchPoints&&e.pointerType!=='touch');}
+// Touch taps can also dispatch a legacy mousemove. Only canvas mouse
+// pointer events may acquire aim, never button taps or compatibility events.
+function clearAim(){
+ cursorAim.active=false;cursorAim.nx=cursorAim.ny=0;
+}
+function releaseControls(){
+ clearAim();lid=null;endStick();
+ for(const key in keys)keys[key]=false;
+}
+addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse')clearAim()},true);
+addEventListener('blur',releaseControls);
 function updateCursorAim(e){
- if(!isDesktopPointer(e))return;
+ if(e.pointerType!=='mouse'||state!=='play'||entry>0||sid!==null||(lid!==null&&lid!==e.pointerId))return;
  const w=innerWidth||1,h=innerHeight||1;
  const rawX=(e.clientX/w)*2-1;
  const rawY=-((e.clientY/h)*2-1);
@@ -1844,34 +1899,24 @@ function moveStick(e){
 }
 function endStick(){sid=null;stick.x=stick.y=0;knob.style.transform='';}
 cv.addEventListener('pointerdown',e=>{
+ if(state!=='play')return;
  e.preventDefault();
- updateCursorAim(e);
  const r=stickEl.getBoundingClientRect();
  if(sid===null&&Math.hypot(e.clientX-(r.left+r.width/2),e.clientY-(r.top+r.height/2))<r.width*.95){sid=e.pointerId;moveStick(e);}
- else if(lid===null){lid=e.pointerId;lx=e.clientX;ly=e.clientY;}
+ else if(lid===null){updateCursorAim(e);lid=e.pointerId;lx=e.clientX;ly=e.clientY;}
  try{cv.setPointerCapture(e.pointerId)}catch(_){}
 });
 cv.addEventListener('pointermove',e=>{
- updateCursorAim(e);
+ if(state!=='play')return;
+ if(e.pointerType==='mouse'&&e.pointerId!==sid)updateCursorAim(e);
  if(e.pointerId===sid)moveStick(e);
  else if(e.pointerId===lid){
   yaw-=(e.clientX-lx)*.0045;pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-ly)*.0045));
   lx=e.clientX;ly=e.clientY;
  }
 });
-addEventListener('mousemove',e=>{
- if(state==='play'&&lid===null&&entry<=0){
-  const w=innerWidth||1,h=innerHeight||1;
-  const rawX=(e.clientX/w)*2-1;
-  const rawY=-((e.clientY/h)*2-1);
-  const dz=.08;
-  cursorAim.nx=Math.abs(rawX)<dz?0:(rawX-Math.sign(rawX)*dz)/(1-dz);
-  cursorAim.ny=Math.abs(rawY)<dz?0:(rawY-Math.sign(rawY)*dz)/(1-dz);
-  cursorAim.active=true;
- }
-},{passive:true});
 const up=e=>{if(e.pointerId===sid)endStick();else if(e.pointerId===lid)lid=null;};
-cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('lostpointercapture',up);
 document.addEventListener('touchmove',e=>{if(!e.target.closest('.ach-list,.card'))e.preventDefault()},{passive:false});
 document.addEventListener('gesturestart',e=>e.preventDefault());
 $('go').addEventListener('click',start);
@@ -2065,8 +2110,8 @@ function applyCosmetics(){
  // Shield skin
  let sh=SHIELDS.find(x=>x.id===meta.eq.shield)||SHIELDS[0];
  if(sh.req&&!meta.unlocked.includes(sh.req)){sh=SHIELDS[0];meta.eq.shield=sh.id;}
- pwWire.material.color.setHex(sh.wire);
- pwShell.material.color.setHex(sh.shell);
+ fieldFX.rimTint.value.setHex(sh.wire);
+ fieldFX.cellTint.value.setHex(sh.shell);
 }
 
 function cycleItem(list,key){
