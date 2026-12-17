@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<title>Neon Drift · Courier Rush</title>
+<title>Neon Drift · Event Horizon</title>
 <style>
 :root{--bg:#05010f;--cyan:#00f0ff;--pink:#ff2d95;--ink:#e8f6ff;color-scheme:dark;
 --sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px);--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
@@ -201,6 +201,24 @@ body:has(.home) #warp{display:none}
 @media(max-aspect-ratio:1/1){.home .card{translate:none}.home #genre{right:0;top:calc(66px + var(--st));font-size:11px;padding:6px 8px}}
 @media(orientation:landscape) and (max-height:540px){#warp{bottom:calc(var(--sb) + 25px);right:calc(var(--sr) + 38px + min(96px,23vmin))}#ov:not(.home) #genre{margin:0 0 3px}}
 #mode.sw{color:#ffadbb;border-color:#ff637e99;background:linear-gradient(115deg,#571637cd,#251038de)}
+body.eclipseEnd canvas{opacity:.075}
+body.captured>:not(canvas){visibility:hidden;pointer-events:none}
+body.eh #mode{background:linear-gradient(110deg,#742824,#341d32);color:#ffdfaa;border-color:#ff9954}
+body.eh #course{color:#9ceaff}
+body.eh #go{background:linear-gradient(105deg,#ff7429,#ff246a 78%);box-shadow:0 0 24px #ff561c48}
+body.eh #meter{background:linear-gradient(90deg,#6effed,#ffc163,#ff3359);height:3px}
+body.eh #race{font-weight:800;letter-spacing:.04em;text-shadow:0 2px 4px #000,0 0 8px #000}
+#ehCue{font:700 11px/1.8 monospace;letter-spacing:.085em;text-transform:uppercase}
+body.eh .card #msg b{color:#ffb35e}
+#evacEH{font:800 11px/1.6 monospace;letter-spacing:.09em;color:#ebfffa}
+#evacEH b{color:#71ffca}
+#beaconEH{--c:#62ffbc;position:fixed;top:0;left:0;color:var(--c);pointer-events:none;z-index:2;filter:drop-shadow(0 1px 2px #010615)}
+#beaconEH.violet{--c:#e7b6ff}
+#beaconEH i{position:absolute;left:-15px;top:-15px;width:30px;height:30px;transform:rotate(45deg);border:2px solid currentColor;clip-path:polygon(0 0,35% 0,35% 35%,65% 35%,65% 0,100% 0,100% 35%,65% 35%,65% 65%,100% 65%,100% 100%,65% 100%,65% 65%,35% 65%,35% 100%,0 100%,0 65%,35% 65%,35% 35%,0 35%)}
+#beaconEH.violet i{border-radius:50%;clip-path:none;border:1px dashed currentColor;width:44px;height:44px;left:-22px;top:-22px}
+#beaconEH.edge i{clip-path:polygon(20% 10%,95% 50%,20% 90%,42% 50%);background:currentColor;border:none;transform:rotate(var(--angle));width:22px;height:22px;left:-11px;top:-11px}
+#tagEH{position:absolute;left:0;bottom:26px;transform:translateX(-50%);white-space:nowrap;font:800 11px/1 monospace;letter-spacing:.09em;background:#041321dd;padding:4px 6px;border-radius:3px}
+@media(max-height:580px){body.eh #race{top:65px}#evacEH,#ehCue{font-size:10px}}
 </style>
 </head>
 <body>
@@ -210,7 +228,7 @@ body:has(.home) #warp{display:none}
 <button class="top-btn" id="pauseBtn" aria-label="Pause game">II</button>
 <button class="top-btn" id="fsBtn" aria-label="Toggle fullscreen">⛶</button>
 <div id="slipTag">Slipstream +Boost</div>
-<div id="race" hidden></div><div id="meter"></div><div id="toast"><span>Achievement Unlocked</span><b id="toastName"></b><i id="toastRew"></i></div>
+<div id="beaconEH" hidden><i></i><span id="tagEH"></span></div><div id="race" hidden></div><div id="meter"></div><div id="toast"><span>Achievement Unlocked</span><b id="toastName"></b><i id="toastRew"></i></div>
 <div id="stick"><div id="knob"></div></div>
 <div id="flash"></div>
 <button id="warp" aria-label="Emergency warp" aria-keyshortcuts="E" title="Emergency warp (E)">Warp</button>
@@ -819,7 +837,7 @@ function orient(){eu.set(pitchC,yawC,0);S.quaternion.setFromEuler(eu);
 // Rush 3 • Follow the courier
 const courses=['Debris Field','The Shipyard','Black Hole'];
 const skies=[0x090421,0x031727,0x180620];
-let rush=true, course=0, run, seed, spawnIndex;
+let rush=false, course=0, run, seed, spawnIndex;
 const gold=new THREE.Group(), craft=new THREE.Group();
 scene.add(gold);gold.add(craft);gold.visible=false;
 function plate(x,y,z,w,h,d,c,angle=0){
@@ -984,6 +1002,326 @@ function finishSwarm(){
  crashTimer=setTimeout(()=>{if(state==='over')$('ov').style.display='flex'},700);
 }
 
+// A damped gravity velocity is added to normal forward thrust and lateral drift.
+// Distances are in world units. Steering never loses authority to a singularity.
+const EH={core:60,critical:122,disk:192,inner:292,reset:278};
+const clamp01=x=>Math.max(0,Math.min(1,x));
+function pull(h,r,dt){
+ h.storm=Math.min(1,h.clock/115);
+ h.g=.105+.895*clamp01((382-r)/322);
+ const inward=1.09*(7+45*h.g*h.g)*(1+h.storm*.21);
+ h.pull+=(inward-h.pull)*(1-Math.exp(-dt/.33));
+ return h.pull;
+}
+function flyby(h,r,inward,vel,dt){
+ if(r>=EH.reset){h.armed=true;h.low=r;h.sweep=0;h.entered=false;h.drift=0;h.shaves=0}
+ if(!h.armed||r>=EH.reset)return 0;
+ if(inward>12)h.entered=true;
+ if(!h.entered)return 0;
+ h.low=Math.min(h.low,r);
+ h.sweep+=dt*Math.sqrt(Math.max(0,vel*vel-inward*inward))/Math.max(r,1);
+ if(inward<-16&&r>h.low+29&&h.low<244){
+  h.armed=false;
+  if(h.sweep<.66||vel<38)return 0;
+  return h.low<EH.critical?8:h.low<EH.disk?4:2;
+ }
+ return 0;
+}
+
+// Event Horizon owns its records, clocks and flight state. Positions are relative to the singularity.
+let horizon=true,H=null;
+const axisIn=new THREE.Vector3(),motion=new THREE.Vector3(),guide=new THREE.Vector3();
+const namesEH=['Outer orbit','Inner orbit','Accretion disk','Critical boundary'];
+const badgesEH=['First light','Knife edge','Triple arc','Through the veil','Lifeline','Convoy'];
+const keyEH=()=> 'nd-horizon-v1-'+meta.eq.ship;
+function recordsEH(){
+ try{const v=JSON.parse(localStorage.getItem(keyEH()));if(v&&Number.isFinite(v.best))return v}catch{}
+ return {best:0,bits:0};
+}
+function persistEH(){
+ H.record.best=Math.max(H.record.best,H.points);
+ try{localStorage.setItem(keyEH(),JSON.stringify(H.record))}catch{}
+}
+function awardEH(bit){
+ if(!(H.record.bits&bit)){H.record.bits|=bit;persistEH()}
+}
+// Persistent traffic around the singularity. Only a new run seeds a field.
+// Four distinct bands keep some angular separation even on long flights.
+const podsEH=Array.from({length:16},(_,id)=>({
+ id,deep:id>=9,p:new THREE.Vector3(),u:new THREE.Vector3(),v:new THREE.Vector3()
+}));
+const beaconEH=$('beaconEH'),leadEH=new THREE.Vector3();
+const catchEH=11.5;
+function orbitRandom(h){
+ // Independent of the seeded debris pool, rendering, and control input.
+ let n=h.orbitSeed;
+ n^=n<<13;n^=n>>>17;n^=n<<5;
+ h.orbitSeed=n>>>0;
+ return h.orbitSeed/4294967296;
+}
+function launchPods(h,orbitSeed=rnd()*4294967296){
+ h.orbitSeed=orbitSeed>>>0||521891;
+ h.wave=1;h.offer=true;h.focus=null;
+ const spin=orbitRandom(h)<.5?1:-1;
+ for(let lane=0,id=0;lane<4;lane++){
+  const deep=lane>=2;
+  const count=[5,4,4,3][lane];
+  const phase=orbitRandom(h)*Math.PI*2;
+  const rate=spin*(lane%2?-1:1)*([.185,.275,.445,.68][lane]+orbitRandom(h)*(deep ? .085 : .035));
+  for(let j=0;j<count;j++){
+   const o=podsEH[id++];
+   o.live=true;o.back=0;o.rate=rate;
+   o.radius=[230,177,134,94][lane]+(orbitRandom(h)-.5)*(deep?22:30);
+   o.angle=phase+Math.PI*2*(j+.46*(orbitRandom(h)-.5))/count;
+   const inc=(.08+orbitRandom(h)*(deep ? .29 : .18))*(j%2?-1:1);
+   const node=orbitRandom(h)*Math.PI*2,c=Math.cos(node),s=Math.sin(node);
+   // Orthonormal basis of a tilted circle, rotated about the polar axis.
+   o.u.set(s,0,c);o.v.set(c*Math.cos(inc),Math.sin(inc),-s*Math.cos(inc));
+   // Cancel the node's azimuth so neighbours in each lane stay spaced.
+   o.angle-=node;
+   podAt(o,o.angle,o.p);
+  }
+ }
+}
+function podAt(o,a,out){
+ return out.copy(o.u).multiplyScalar(o.radius*Math.cos(a)).addScaledVector(o.v,o.radius*Math.sin(a));
+}
+function advanceOrbits(h,dt){
+ // Continue through warp, including when no pods are on screen.
+ const tick=dt*(1+.22*Math.min(1,time/115));
+ for(const o of podsEH){
+  o.angle+=o.rate*tick;
+  podAt(o,o.angle,o.p);
+  if(!o.live&&time>=o.back&&P.distanceToSquared(o.p)>270*270)o.live=true;
+ }
+}
+function nextLeg(h){
+ h.wave++;h.awaitPods=false;h.offer=true;h.focus=null;
+}
+function rescueSound(done){
+ if(!AC)return;
+ const t=AC.currentTime;
+ noise(t,.45,.095,'bandpass',done?2800:540,sfxBus,1.5,done?380:3400);
+ osc('sine',done?180:247,t,.46,.16,sfxBus,done?45:494);
+ if(styleEH!==2){
+  hit('keys',62,4,t,.15);hit('keys',69,4,t+.082,.14);
+  if(done){hit('keys',74,6,t+.16,.17);hit('keys',78,6,t+.25,.14)}
+ }
+}
+function towPod(h,o){
+ o.live=false;o.back=time+15;
+ const slot=h.tow++;
+ h.taken[slot]=time;h.from[slot].copy(o.p);
+ h.cargo+=o.deep?1200:750;
+ messageEH('Pod linked  ·  '+h.tow+'/2',1.2);
+ rescueSound(false);
+}
+function unloadPods(h){
+ if(!h.tow)return;
+ const bonus=h.cargo,complete=h.saved<6&&h.saved+h.tow>=6;
+ h.saved+=h.tow;h.points+=bonus;h.cargo=h.tow=0;
+ h.record.saved=Math.max(h.record.saved||0,h.saved);
+ awardEH(16);if(h.saved>=6)awardEH(32);
+ persistEH();$('best').textContent='Best '+h.record.best;
+ messageEH(complete?'Convoy safe  +'+bonus:'Rescued  ·  +'+bonus,2.45);
+ rescueSound(true);
+}
+function rescueStep(h,dt){
+ if(h.turn){h.awaitPods=true;h.gateEnd=0}
+ if(h.awaitPods&&!h.turn&&h.inward>12)nextLeg(h);
+ if(!h.turn&&h.tow<2&&h.r<265){
+  for(const o of podsEH){
+   if(o.live&&P.distanceToSquared(o.p)<catchEH*catchEH){
+    towPod(h,o);if(h.tow===2)break;
+   }
+  }
+ }
+ // A single stationary extraction window on the outbound leg. Missing it
+ // leaves the pilots in tow until the next approach. Warp cannot cash them in.
+ if(h.tow&&h.offer&&h.inward< -16&&h.r<278&&!h.turn&&(!h.armed||h.r>h.low+32)){
+  h.offer=false;
+  const side=h.wave%2?1:-1;
+  const reach=Math.max(75,Math.min(176,324-h.r));
+  h.gate.copy(P).addScaledVector(F,reach).addScaledVector(Rt,side*(h.wave===1?12:21)).addScaledVector(Up,h.wave===1?0:8*Math.sin(h.wave*2));
+  h.gateEnd=time+4.3;h.nextGate=time+8;
+ }
+}
+
+function resetEH(){
+ H={wave:0,tow:0,saved:0,cargo:0,from:[new THREE.Vector3(),new THREE.Vector3()],taken:[0,0],clock:0,g:0,pull:7,storm:0,r:383,inward:0,zone:0,armed:true,low:383,entered:false,sweep:0,
+   points:0,flare:0,boost:0,chain:0,peak:0,until:0,turn:0,drift:0,shaves:0,passes:0,
+   event:'',eventEnd:0,record:recordsEH(),input:0,acc:0,bias:0,tilt:0,aimY:0,aimP:0,rift:false,gateEnd:0,nextGate:8,
+   gate:new THREE.Vector3(),gateCount:0,fail:'Event horizon',lastShave:-2,prev:0};
+ P.set(121,25,363);launchPods(H);speed=minLevelSpd=62;
+ $('best').textContent='Best '+H.record.best;
+ $('race').innerHTML='<div id="evacEH"></div><strong id="ehPts"></strong><br><span id="ehZone"></span><div id="ehCue"></div>';
+ H.board=$('evacEH');H.pts=$('ehPts');H.lbl=$('ehZone');H.cue=$('ehCue');
+ $('meter').style.transform='scaleX(0)';
+}
+function messageEH(msg,duration){H.event=msg;H.eventEnd=time+duration}
+function steerEH(dt){
+ const h=H;
+ // Bend the outbound leg into a new approach, without teleporting or cutting throttle.
+ if(h.turn){
+  if(cursorAim.active){h.bias=-cursorAim.nx*.38;h.tilt=cursorAim.ny*.3}
+  const a=Math.atan2(P.x,P.z)-.356*h.turn+h.bias;
+  const err=Math.atan2(Math.sin(a-yaw),Math.cos(a-yaw));
+  const delta=Math.sign(err)*Math.min(Math.abs(err),dt*1.92);
+  yaw+=delta;pitch+=(-Math.atan2(P.y,Math.hypot(P.x,P.z))+h.tilt-pitch)*(1-Math.exp(-dt*3.4));
+  if(Math.abs(err)<.025||h.r>485){
+   h.turn=0;h.aimY=yaw-h.bias;h.aimP=pitch-h.tilt;clearAim();
+   h.input=Math.abs(h.bias)+Math.abs(h.tilt);h.bias=h.tilt=0;
+  }
+ }else if(cursorAim.active&&lid===null){
+  yaw+=(h.aimY-cursorAim.nx*1.05-yaw)*Math.min(1,dt*8.5);
+  pitch+=(Math.max(-1.25,Math.min(1.25,h.aimP+cursorAim.ny*.9))-pitch)*Math.min(1,dt*8.5);
+ }
+}
+function gravityEH(dt){
+ const h=H;
+ h.clock=time;h.flare=Math.max(0,h.flare-dt);h.boost*=Math.exp(-dt*1.08);
+ if(time>=h.until)h.chain=0;
+ const r=Math.max(1,P.length());
+ axisIn.copy(P).multiplyScalar(-1/r);
+ const g=pull(h,r,dt);
+ motion.copy(F).multiplyScalar(speed).addScaledVector(Rt,sv).add(shipPush).addScaledVector(axisIn,g);
+ h.inward=motion.dot(axisIn);
+ h.r=r;h.zone=r<EH.critical?3:r<EH.disk?2:r<EH.inner?1:0;
+ if(r<=EH.core){h.fail='Signal lost';beginCapture();return}
+ if(!h.turn&&r>337&&h.inward<0){
+  h.turn=(P.x*F.z-P.z*F.x)>0?-1:1;
+  h.input=0;h.bias=h.tilt=0;clearAim();
+ }
+ if(r>470){ // Soft outer boundary, even if the pilot holds away from the well.
+  motion.addScaledVector(axisIn,Math.max(0,16-h.inward));
+ }
+ const v=motion.length();
+ if(!h.turn&&r<375){
+  if(Math.abs(stick.x-h.prev)>.12)h.input+=.08;
+ }
+ h.prev=stick.x;
+ if(h.armed&&h.entered&&r<EH.disk&&driftFactor>.36&&v>66&&pt<=0)h.drift+=dt*driftFactor;
+ const mult=flyby(h,r,h.inward,v,dt);
+ if(mult)bankEH(mult,v);
+ P.addScaledVector(motion,dt);
+ rescueStep(h,dt);fractureEH(dt);
+}
+function bankEH(mult,v){
+ const h=H;
+ if(h.input<.035){messageEH('Steer through the pass',1.6);h.chain=0;return}
+ h.passes++;h.chain=mult>=4?Math.min(5,h.chain+1):0;
+ h.peak=Math.max(h.chain,h.peak);h.until=time+16;
+ const add=Math.round((100+Math.min(50,v*.35)+Math.min(70,h.drift*48)+35*Math.min(4,h.shaves))*mult*(1+(h.chain-1)*.25));
+ h.points+=add;h.input=0;
+ h.boost=55+mult*6;speed=Math.min(216,speed+h.boost);
+ h.flare=1.55;shake=Math.max(shake,.17);
+ messageEH('SLINGSHOT  ×'+mult+'   +'+add+(h.chain>1?'   /   '+h.chain+' linked':''),2.15);
+ awardEH(1);if(mult===8)awardEH(2);if(h.chain>=3)awardEH(4);
+ persistEH();$('best').textContent='Best '+h.record.best;impactEH();
+}
+function riftJumpEH(){
+ const h=H;
+ h.turn=0;h.armed=false;h.entered=false;h.sweep=h.drift=h.shaves=h.input=h.boost=0;h.pull=7;
+ // Exit heading never queries the pod field. Keep emergency warp stable.
+ const a=Math.atan2(P.x,P.z)+(h.rift?1.08+1.7*orbitRandom(h):.72),r=h.rift?311:386;
+ const heading=h.rift?(orbitRandom(h)<.5?-1:1)*(.49+.16*orbitRandom(h)):.56;
+ P.set(r*Math.sin(a),h.rift?-16:28,r*Math.cos(a));
+ yaw=yawC=a-(heading);pitch=pitchC=h.rift?.06:-.07;
+ h.aimY=yaw;h.aimP=pitch;h.bias=h.tilt=0;h.r=P.length();h.inward=50;h.zone=0;h.prev=stick.x;
+ if(h.rift){awardEH(8);messageEH('Fracture  /  Chain held',1.45);h.until+=2;h.flare=.9}
+ else messageEH('Warp  /  Chain cleared',1.4);
+ if(h.rift)unloadPods(h);
+ h.rift=false;h.gateEnd=0;h.nextGate=time+9;nextLeg(h);
+}
+function fractureEH(dt){
+ const h=H;
+ if(!h.tow&&time>=h.nextGate&&!h.turn&&h.inward>15&&h.r>270){
+  h.gate.copy(P).addScaledVector(F,Math.min(159,h.r-152)).addScaledVector(Rt,(h.gateCount++%2?1:-1)*24);
+  if(h.gate.length()<114)h.gate.setLength(114);
+  h.gateEnd=time+3.4;h.nextGate=time+15;
+ }
+ if(h.gateEnd>time&&P.distanceToSquared(h.gate)<(h.tow?15*15:81)){
+  h.rift=true;h.gateEnd=0;warp(true);
+ }
+}
+function hudEH(){
+ const h=H;
+ if(!h||state!=='play')return;
+ const warn=h.r<EH.critical&&h.inward>0;
+ const hint=warn?'BREAK AWAY':h.eventEnd>time?h.event:h.turn&&h.tow?'Pods held  /  Next pass':h.turn?'Return arc':h.gateEnd>time&&guide.subVectors(h.gate,P).dot(F)>0?(h.tow?'Fly through to rescue':'Violet rift  /  Hold chain'):
+  h.armed&&h.entered&&h.low<244?(h.inward<0?'Climb out':'Bank away'):h.inward>0?(h.tow===2?'Hold the arc':h.tow?'Find a second or climb out':'Lead the pod'):'';
+ const label=namesEH[h.zone]+'  ×'+(1<<h.zone);
+ const score=h.points+' pts'+(h.chain>1?'   ·   '+h.chain+' linked':'');
+ if(h.count!==h.saved*3+h.tow){
+  h.count=h.saved*3+h.tow;
+  h.board.innerHTML='<b>'+h.saved+(h.saved<6?'/6':'')+' SAFE</b> &nbsp; '+h.tow+'/2 IN TOW';
+ }
+ if(h.txt!==label){h.txt=label;h.lbl.textContent=label;h.lbl.style.color=['#9edfff','#6effec','#ffbe65','#ff496a'][h.zone]}
+ if(h.stat!==score){h.stat=score;h.pts.textContent=score}
+ if(h.tip!==hint){h.tip=hint;h.cue.textContent=hint;h.cue.style.color=warn?'#ff6580':'#fff'}
+ $('meter').style.transform='scaleX('+h.g.toFixed(2)+')';
+}
+function finishEH(captured=false){
+ const h=H;persistEH();portal.visible=false;
+ $('race').hidden=true;$('modes').hidden=false;
+ $('ttl').textContent=h.fail;
+ $('msg').innerHTML='<b>'+h.points+' pts</b>  ·  '+time.toFixed(1)+' s  ·  Best '+h.record.best+(h.tow?'<br>'+h.tow+' still aboard at signal loss':'');
+ $('sum').style.display='grid';
+ $('sum').innerHTML=[['Slingshots',h.passes],['Best chain',h.peak],['Pods rescued',h.saved],['Best rescue',h.record.saved||0]].map(([k,v])=>'<div class="sum-box"><span>'+k+'</span><b>'+v+'</b></div>').join('');
+ $('rank').textContent=badgesEH.filter((_,i)=>h.record.bits&(1<<i)).join(' · ')||'Steer past the edge to earn First light';
+ $('go').textContent='Retry Horizon';$('resumeBtn').style.display='none';
+ if(captured)$('ov').style.display='flex';
+ else crashTimer=setTimeout(()=>{if(state==='over')$('ov').style.display='flex'},680);
+}
+
+// Tilted circular orbits. The visible orange heads carry the collision volume.
+const fireMat=new THREE.MeshBasicMaterial({color:0xffde92,fog:false});
+function orbitPlace(o,i){
+ const plasma=i%6===0;
+ o.orb=i;o.plasma=plasma;o.t=plasma?0:i%3?2:0;
+ o.m.geometry=G[o.t];o.m.material=plasma?fireMat:BM[o.t];
+ o.e.geometry=EG[o.t];o.e.material=EM[o.t];o.e.visible=o.t===2;
+ o.radius=plasma?81+sample()*104:86+sample()**1.6*255;
+ o.theta=i*2.39996+sample()*.31;o.tilt=(sample()-.5)*(plasma?.14:.59);
+ o.rate=(plasma?1.6:1)*Math.sqrt(187000/(o.radius**3))*(i%5===0?-.7:1);
+ o.cool=0;o.live=i<68;o.w=0;o.pv.set(0,0,0);o.v.set(0,0,0);
+ o.r=plasma?2.5:1.3+sample()*2.45;
+ o.m.scale.setScalar(o.r);o.m.rotation.set(i,i*.39,0);
+ if(plasma&&!o.fire){
+  o.fire=glow(0xff4218,6);o.fire.material.fog=false;o.m.add(o.fire);
+ }
+ if(o.fire)o.fire.visible=plasma;
+ orbitPos(o,0,o.p);
+ if(o.p.distanceToSquared(P)<90**2){o.theta+=Math.PI;orbitPos(o,0,o.p)}
+}
+function orbitPos(o,back,out){
+ const a=o.theta-back,c=o.radius*Math.cos(a),s=o.radius*Math.sin(a);
+ return out.set(c,-c*.16+s*.075+o.radius*o.tilt*Math.sin(a+o.orb),s);
+}
+function orbitStep(o,dt){
+ const h=H;
+ o.theta+=dt*o.rate*(1+h.storm*.87);
+ o.m.rotation.x+=dt*.47;o.m.rotation.y+=dt*1.1;
+ orbitPos(o,0,o.p);
+ const d=o.p.distanceToSquared(P);
+ if(d>28**2)o.w=0;
+ if(!o.live&&o.orb<68+Math.floor(52*h.storm)&&d>85*85)o.live=true;
+ if(!o.live||time<o.cool||entry>0)return;
+ if(grace>0){if(d<19**2)o.cool=time+2;return}
+ if(h.turn&&d<28*28){o.cool=time+1.6;return}
+ if(d<(o.r+.9)**2&&!pt&&!pcool&&meta.eq.ship==='aegis'){autoSaveCount++;pulse(true)}
+ if(pt>0&&d<(o.r+SHIELD_R)**2){
+  shieldContact(tmp.subVectors(o.p,P));o.cool=time+4;shake=Math.max(shake,.12);
+  if(AC)osc('triangle',260,AC.currentTime,.24,.14,sfxBus,85);
+ }else if(d<(o.r+.9)**2){
+  h.fail=o.plasma?'Plasma strike':'Debris impact';crash();
+ }else if(!pt&&!o.w&&d<(o.r+6.2)**2&&h.armed&&h.entered&&time-h.lastShave>.42){
+  h.shaves++;shaveCount++;o.w=1;h.lastShave=time;
+  whoosh(o,tmp.subVectors(o.p,P));pcool=Math.max(0,pcool-.72);
+  if(h.shaves<=4)messageEH('Near miss  /  +35 on exit',.8);
+ }
+}
+
 const bestKey=()=> 'nd-rush-v3-'+course+'-'+meta.eq.ship;
 function record(){try{return Number(localStorage.getItem(bestKey()))||0}catch{return 0}}
 function medal(n){return n>=7000?'Gold':n>=3500?'Silver':n>=1200?'Bronze':'Unranked'}
@@ -992,7 +1330,7 @@ function menu(){
  state='ready';$('exitRace').hidden=true;$('ov').classList.add('home');$('ov').style.display='block';
  $('race').hidden=true;$('slipTag').classList.remove('on');
 
- $('mode').classList.toggle('sw',swarm);$('mode').textContent=swarm?'Drone Swarm  ›':rush?'Rush  /  60s  ›':'Classic  /  Endless  ›';
+ $('mode').classList.toggle('sw',swarm);document.body.classList.toggle('eh',horizon);$('mode').textContent=swarm?'Drone Swarm  ›':rush?'Rush  /  60s  ›':'Classic  /  Endless  ›';
  $('course').hidden=false;
  $('course').textContent=courses[course]+'  ›';
  $('ttl').innerHTML='NEON<strong>DRIFT</strong>';
@@ -1002,8 +1340,14 @@ function menu(){
  $('r').querySelector('span').textContent=rush?'seconds left':'seconds survived';
  $('time').textContent=rush?'60':'0.0';
  $('best').textContent=rush?'Best '+record():'';
- if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
+ if(horizon)$('best').textContent='Best '+recordsEH().best;else if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
  $('rank').textContent=swarm?('Best '+swarmBest()+' pts  ·  10 pts/s'):rush?(record()?medal(record())+'  ·  '+record()+' pts':'Gold at 7,000 pts'):(best?'Best '+best.toFixed(1)+' s':'Endless survival');
+ if(horizon){
+  const rec=recordsEH();
+  $('mode').textContent='Event Horizon  ›';$('course').textContent='Rescue guide  ⓘ';
+  $('go').textContent='Dive in';$('rank').textContent='Best '+rec.best+' pts  ·  '+badgesEH.filter((_,i)=>rec.bits&(1<<i)).length+'/6 badges';
+  $('msg').innerHTML='Cut ahead of <b style="color:#6affca">green pods</b> to catch them. Their trails show where they’ve been. Fly through a <b style="color:#d6a6ff">violet wormhole</b> to rescue them.';
+ }
  if(meta.eq.ship==='aegis')$('rank').textContent+='  ·  Auto-shield';
  if(previewAegis){
   $('rank').textContent='Aegis-X  /  Preview only';
@@ -1012,17 +1356,30 @@ function menu(){
  }
  renderer.setClearColor(skies[course]);scene.fog.color.setHex(skies[course]);
 }
-$('mode').onclick=()=>{const wasRush=rush;rush=!rush&&!swarm;swarm=wasRush;showGenre();menu()};
-$('course').onclick=()=>{course=(course+1)%3;menu()};
+$('mode').onclick=()=>{
+ const next=horizon?1:rush?2:swarm?3:0;
+ horizon=next===0;rush=next===1;swarm=next===2;showGenre();menu();
+};
+$('course').onclick=()=>{
+ if(horizon){
+  $('achModalCount').textContent='Event Horizon';$('achList').innerHTML='<div class="ach-item"><div class="ach-top"><b>Rescue six pods</b></div><div class="ach-desc">Pods orbit in both directions at different heights. Watch the green trails, lead the pod and pass within 11.5 units. Grab up to two on the way in or out. Outer pods pay 750 and inner pods 1,200. On the climb out, steer through the violet wormhole to send them home. Miss it and you keep your passengers. Emergency warp carries them with you. Crashing loses everyone aboard. Keep flying after six to beat your record.</div></div><div class="ach-item"><b>Flight</b><p>Drag or move your mouse to steer. Use the stick or A/D to slide, W/S to accelerate or brake. First dive, aim a little right. After each escape, the outer orbit bends you back for another pass.</p></div><div class="ach-item"><b>Bank the exit</b><p>Outer ×1 · Inner ×2 · Disk ×4 · Boundary ×8</p>Steer into a curved pass and climb 29 units from your closest point. Staying near the rim earns nothing. Your first four unshielded near misses add 35 each before the multiplier. Fast drifting adds up to 70. Link deep passes within 16 seconds.</div><div class="ach-item"><b>Escape routes</b><p>Shield blocks debris and plasma, never the black center. Warp clears your chain. Fly through violet fractures to keep it.</p></div>'+badgesMarkup();
+  $('achModal').style.display='flex';return;
+ }
+ course=(course+1)%3;menu()
+};
+function badgesMarkup(){
+ const rec=recordsEH(),info=['Bank a slingshot','Escape at ×8','Link three deep passes','Ride a fracture','Rescue one pod','Rescue six pods in one run'];
+ return badgesEH.map((b,i)=>'<div class="ach-item"><div class="ach-top"><b>'+b+'</b><em>'+(rec.bits&(1<<i)?'EARNED':'LOCKED')+'</em></div><div class="ach-desc">'+info[i]+'</div></div>').join('');
+}
 function resetRush(){
  seed=193+course;spawnIndex=0;
  $('exitRace').hidden=true;
  run={nextAttack:14,points:0,furthest:0,distance:0,onTrail:0,streak:0,longest:0,bonus:0,shaves:0};
  $('slipTag').textContent=rush?'Slipstream':'Slipstream +Boost';
  gold.visible=false;
- $('race').hidden=!rush&&!swarm;$('race').textContent='';$('modes').hidden=true;
+ $('race').hidden=!rush&&!swarm&&!horizon;$('race').textContent='';$('modes').hidden=true;
  $('best').textContent=rush?'Best '+record():'';
- if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
+ if(horizon)$('best').textContent='Best '+recordsEH().best;else if(swarm)$('best').textContent='Best '+swarmBest();else if(!rush)classicBest();
  clearAim();lid=null;endStick();syncKeys();
 }
 function sample(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
@@ -1274,7 +1631,7 @@ function setPaused(p){
  if(p&&state==='play'){
   releaseControls();state='paused';$('exitRace').hidden=false;
   $('ttl').textContent='Paused';
-  $('msg').innerHTML=(swarm?'Red hunters · Orange interceptors · Violet flankers · Blue stalkers<br>Clash within 2s of a near miss +100 · Shield hit +25<br>':'')+'Warp (E) opens an escape route. Recharges in 20s.<br>Shield (Space) deflects hazards.';
+  $('msg').innerHTML=horizon?'Fly near green pods to tow them. Cross a violet wormhole to send them home. Warp keeps pods aboard and clears your chain.':(swarm?'Red hunters · Orange interceptors · Violet flankers · Blue stalkers<br>Clash within 2s of a near miss +100 · Shield hit +25<br>':'')+'Warp (E) opens an escape route. Recharges in 20s.<br>Shield (Space) deflects hazards.';
   $('sum').style.display='none';
   $('go').textContent='Relaunch';
   $('resumeBtn').style.display='inline-block';
@@ -1289,6 +1646,7 @@ function setPaused(p){
 }
 
 function start(){
+ resetCapture();
  resetWarp();
  if(previewAegis){previewAegis=false;refreshHangar();menu()}
  $('ov').classList.remove('home');
@@ -1300,7 +1658,9 @@ function start(){
  shaveCD=0;shaveBudget=0;shipPush.set(0,0,0);
  model.rotation.z=0;S.visible=true;orient();et=-1;shake=0;pcool=0;pt=0;pw.visible=false;boom.visible=ball.visible=false;shards.forEach(h=>h.m.visible=false);
  alienWaves.forEach(w=>{w.t=-1;w.m.visible=false;});
- swarmReset();obs.forEach(o=>place(o,true));for(let i=0;i<DN;i++)placeDust(i);
+ swarmReset();
+ if(horizon){seed=449;rs();resetEH()}
+ obs.forEach((o,i)=>{if(o.fire)o.fire.visible=false;if(horizon)orbitPlace(o,i);else place(o,true)});for(let i=0;i<DN;i++)placeDust(i);
  snapCam();
  $('sum').style.display='none';$('resumeBtn').style.display='none';$('ov').style.display='none';
  $('slipTag').classList.remove('on');
@@ -1311,6 +1671,7 @@ function crash(){
  state='over';$('exitRace').hidden=false;S.visible=false;speed=0;drafting=false;$('slipTag').classList.remove('on');
  explode(P,{scale:7,dur:1.8,color:0xffaa44,ballColor:0xff7a2a,shardC1:0x27397d,shardC2:0xff2d95});
  shake=1;boomSfx();
+ if(horizon)return finishEH();
  if(swarm)return finishSwarm();
  if(rush)return finishRush(false);
  $('modes').hidden=false;
@@ -1338,7 +1699,16 @@ function crash(){
 function snapCam(){tmp.set(0,2.4,8.5).applyQuaternion(S.quaternion).add(P);cam.position.copy(tmp);cam.lookAt(P.x+F.x*14,P.y+F.y*14,P.z+F.z*14);}
 
 function update(dt){
+ if(capture){shotStep(dt);return}
  // Resolve fast head-on passes on low frame rate devices.
+ if(horizon&&state==='play'){
+  H.acc+=dt;
+  while(H.acc+1e-10>=1/120&&state==='play'){
+   H.acc-=1/120;
+   advanceFrame(1/120);
+  }
+  return;
+ }
  if(swarm&&state==='play'&&dt>1/90){
   const steps=Math.ceil(dt*90);
   for(let i=0;i<steps&&state==='play';i++)advanceFrame(dt/steps);
@@ -1348,10 +1718,12 @@ function update(dt){
 }
 function advanceFrame(dt){
  if(state==='paused'){
+  if(horizon)return;
   if(shake>0){shake=Math.max(0,shake-dt*1.4);cam.rotation.z+=(rnd()-.5)*.1*shake;cam.rotation.x+=(rnd()-.5)*.06*shake;}
   return;
  }
- if(state==='play'&&entry<=0&&cursorAim.active&&lid===null){
+ if(horizon&&state==='play'&&entry<=0)steerEH(dt);
+ else if(state==='play'&&entry<=0&&cursorAim.active&&lid===null){
   const targetYaw=-cursorAim.nx*1.35;
   const targetPitch=Math.max(-1.25,Math.min(1.25,cursorAim.ny*1.15));
   yaw+=(targetYaw-yaw)*Math.min(1,dt*8.5);
@@ -1366,10 +1738,11 @@ function advanceFrame(dt){
   shaveBudget=Math.min(2.5,shaveBudget+dt);
 
   if(rush&&time>=60){time=60;$('time').textContent='0';finishRush(true);return}
-  if(warpCool>0)warpStep(dt);
+  if(horizon)advanceOrbits(H,dt);
+  if(warpCool>0||entry>0||grace>0)warpStep(dt);
   if(swarm)swarmStep(dt);
   else if(rush)chase(dt);
-  else
+  else if(!horizon)
   for(const o of obs){
    if(o.t==1){
     tmp.subVectors(o.p,P);
@@ -1383,27 +1756,29 @@ function advanceFrame(dt){
   $('slipTag').classList.toggle('on',drafting);
 
   const y=stick.y;
-  minLevelSpd=(rush?52:28)+Math.min(time,60)*.6+Math.max(0,time-60)*.25;
-  const base=minLevelSpd+(rush?run.bonus:drafting?9:0);
+  minLevelSpd=horizon?62+H.g*25+H.storm*9:(rush?52:28)+Math.min(time,60)*.6+Math.max(0,time-60)*.25;
+  const base=minLevelSpd+(horizon?H.boost:rush?run.bonus:drafting?9:0);
   speed+=(base*(1+(y>0?y*.9:y*.5))-speed)*Math.min(1,dt*2);
+  if(horizon)speed=Math.min(speed,218);
   if(speed>maxSpeed)maxSpeed=speed;
 
   sv+=(stick.x*24-sv)*Math.min(1,dt*5);
   driftFactor=Math.min(1,Math.max(Math.abs(stick.x),Math.min(1,Math.abs(sv)/20)));
   if(driftFactor>.35)driftTime+=dt*driftFactor;
 
-  if(entry<=0)P.addScaledVector(F,speed*dt).addScaledVector(Rt,sv*dt).addScaledVector(shipPush,dt);
+  if(horizon){if(entry<=0)gravityEH(dt);if(state!=='play')return}
+  else if(entry<=0)P.addScaledVector(F,speed*dt).addScaledVector(Rt,sv*dt).addScaledVector(shipPush,dt);
   shipPush.multiplyScalar(Math.max(0,1-dt*3.2));
 
-  if(!rush&&!swarm&&driftFactor>.35)meta.st.drift+=dt*driftFactor;
+  if(!rush&&!swarm&&!horizon&&driftFactor>.35)meta.st.drift+=dt*driftFactor;
   if(y>.4)runBoostTime+=dt;
   if(y<-.4)runBrakeTime+=dt;
   if(Math.abs(stick.x)<.05&&Math.abs(stick.y)<.05)runIdleTime+=dt;
   else runIdleTime=0;
   runSpinAcc+=Math.abs(yawC-prevYaw)+Math.abs(pitchC-prevPitch);
-  prevYaw=yawC;prevPitch=pitchC;
+  const yawDelta=yawC-prevYaw;prevYaw=yawC;prevPitch=pitchC;
 
-  model.rotation.z+=(-stick.x*.65-model.rotation.z)*Math.min(1,dt*6);
+  model.rotation.z+=(-stick.x*.65-(horizon?Math.max(-.42,Math.min(.42,yawDelta*24)):0)-model.rotation.z)*Math.min(1,dt*6);
   $('spd').textContent=Math.round(speed*12);$('time').textContent=rush?Math.ceil(60-time):time.toFixed(1);
  }
 
@@ -1423,6 +1798,7 @@ function advanceFrame(dt){
  // Move obstacles & check player collisions / shaves
  for(let i=0;i<obs.length;i++){
   const o=obs[i];
+  if(horizon){if(state!=='play')break;orbitStep(o,dt);continue}
   if(swarm){if(state!=='play')break;flyDrone(o,dt)}
   else if(o.t==1){
    const alienSpd=minLevelSpd+o.sp;
@@ -1507,7 +1883,7 @@ function advanceFrame(dt){
  // Pairwise obstacle collisions:
  // 1) Alien + Alien -> mid-air detonation
  // 2) Non-alien + Non-alien (asteroids & space junk) -> elastic bounce + separation
- if(state!=='ready'&&((!swarm&&!rush)||state==='play')){
+ if(!horizon&&state!=='ready'&&((!swarm&&!rush)||state==='play')){
   for(let i=0;i<obs.length;i++){
    const a=obs[i];
    for(let j=i+1;j<obs.length;j++){
@@ -1561,12 +1937,13 @@ function advanceFrame(dt){
   dg.attributes.position.needsUpdate=true;
  }
  tmp.set(0,2.4,8.5).applyQuaternion(S.quaternion).add(P);
- cam.position.lerp(tmp,1-Math.exp(-dt*7));
+ cam.position.lerp(tmp,1-Math.exp(-dt*(horizon?17:7)));
  cam.lookAt(P.x+F.x*14,P.y+F.y*14,P.z+F.z*14);
+ if(horizon&&state==='play')tremorEH();
  if(shake>0){shake=Math.max(0,shake-dt*1.4);cam.rotation.z+=(rnd()-.5)*.1*shake;cam.rotation.x+=(rnd()-.5)*.06*shake;}
  stars.position.copy(cam.position);
  boomUpdate(dt);audioUpdate(dt);pulseUpdate(dt);
- if(state==='play'&&!rush&&!swarm)checkAchievements();
+ if(state==='play'&&!rush&&!swarm&&!horizon)checkAchievements();
  toastUpdate(dt);
 }
 
@@ -1636,13 +2013,46 @@ const stepSec=60/144/4,bank=new Map(),voices=new Set();
 let swarmGenre=3;
 try{const v=localStorage.getItem('nd-swarm-groove');if(v!==null&&[0,1,2,3].includes(+v))swarmGenre=+v;
  else if(localStorage.getItem('nd-groove')==='2')swarmGenre=2}catch{}
-const genres=['Techno','Dubstep','SFX only','Industrial'];
+const genres=['Techno','Dubstep','SFX only','Industrial','Eclipse'];
 let genre=0;
 try{genre=Number(localStorage.getItem('nd-groove'))||0}catch{}
 if(!genres[genre])genre=0;
+let styleEH=genre===2?2:4;
+try{const v=localStorage.getItem('nd-horizon-mix');if(v!==null&&[0,1,2,4].includes(+v))styleEH=+v}catch{}
+function impactEH(){
+ if(!AC)return;
+ const t=AC.currentTime;
+ osc('sine',147,t,.87,.72,sfxBus,34);noise(t,.79,.29,'bandpass',3700,sfxBus,.9,160);
+ if(styleEH===4){
+  hit('wash',0,10,t,.32);
+  for(const f of [50,57,64,65])hit('keys',f,10,t,.112);
+ }
+}
+const chordEH=[38,34,41,36,38,43,34,33],arpEH=[12,19,26,15,24,19,14,22];
+function playEH(s,b,t){
+ const h=H;if(!h)return;
+ const root=chordEH[(b>>1)%8],low=root-12,v=clamp01((speed-52)/93);
+ const push=h.flare>0,critical=h.zone===3,heavy=h.zone>1||push;
+ const drive=.22*h.storm+.41*h.g+.23*v+.14*h.zone/3;
+ if(!s){
+  hit('keys',root,16,t,.122);hit('keys',root+7,16,t+.018,.095);
+  hit('keys',root+14,16,t+.035,.079);
+  if(!(b%4))hit('wash',0,10,t,.19);
+ }
+ if(s%4===0&&(!heavy||s===0||s===12)||heavy&&s===6)hit('kick',0,3,t,.66+.16*drive);
+ if(s===8||(!heavy&&(s===4||s===12)))hit('snap',0,3,t,.28+.28*drive);
+ if(s%4===2||drive>.45&&s%2===0||push)hit('hat',0,.68,t,.09+.12*drive);
+ if(s===1||s===5||s===9||s===13){
+  hit(heavy?(critical||push?'growl':'wob'):'sub',low+(s===9?7:0),3,t,.37+.1*drive);
+ }
+ if(s%4===2||v>.52&&s%2===0)hit('lead',root+arpEH[((s>>1)+b)%8],2,t,.085+.04*drive);
+ if(s===0&&critical)hit('riser',0,8,t,.21);
+ if(h.storm>.38&&b%4===3&&s>=13)hit('snap',0,1,t,.1+(s-13)*.08);
+}
+
 function showGenre(){
- $('genre').textContent='♫  '+genres[swarm?swarmGenre:genre]+'  ›';
- $('genre').setAttribute('aria-label','Soundtrack: '+genres[swarm?swarmGenre:genre]+'. Tap to change');
+ $('genre').textContent='♫  '+genres[horizon?styleEH:swarm?swarmGenre:genre]+'  ›';
+ $('genre').setAttribute('aria-label','Soundtrack: '+genres[horizon?styleEH:swarm?swarmGenre:genre]+'. Tap to change');
 }
 showGenre();
 function cutMusic(){
@@ -1650,8 +2060,8 @@ function cutMusic(){
  voices.clear();
 }
 $('genre').onclick=()=>{
- if(swarm)swarmGenre=(swarmGenre+1)%4;else genre=(genre+1)%3;showGenre();cutMusic();
- try{localStorage.setItem(swarm?'nd-swarm-groove':'nd-groove',swarm?swarmGenre:genre)}catch{}
+ if(horizon)styleEH=styleEH===4?0:styleEH===2?4:styleEH+1;else if(swarm)swarmGenre=(swarmGenre+1)%4;else genre=(genre+1)%3;showGenre();cutMusic();
+ try{localStorage.setItem(horizon?'nd-horizon-mix':swarm?'nd-swarm-groove':'nd-groove',horizon?styleEH:swarm?swarmGenre:genre)}catch{}
 };
 function instrument(name,note,len){
  const hz=m2f(note),sr=32000,dur=len*stepSec,buf=AC.createBuffer(1,Math.ceil(sr*dur),sr);
@@ -1705,8 +2115,9 @@ const hooks=[
  [12,-1,-1,15,-1,14,-1,12,-1,-1,19,-1,22,-1,-1,14]
 ];
 function playStep(s,b,t,d){
- const track=swarm?swarmGenre:genre;
+ const track=horizon?styleEH:swarm?swarmGenre:genre;
  if(track===2)return;
+ if(track===4)return playEH(s,b,t);
  if(track===3){
   const heat=run.pressure||0,base=[29,30,28][course]+[0,0,-2,3][(b>>1)%4];
   if((b%2?[0,6,11]:[0,3,10]).includes(s))hit('kick',0,3,t,.87);
@@ -1789,6 +2200,7 @@ function boomSfx(){
  musicBus.gain.setTargetAtTime(.15,t,.08);mf.frequency.setTargetAtTime(500,t+.1,.3);
 }
 document.addEventListener('visibilitychange',()=>{
+ if(capture)last=performance.now();
  if(document.hidden){
   if(state==='play')setPaused(true);
   if(AC&&AC.state==='running')AC.suspend();
@@ -1877,6 +2289,9 @@ const portal=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMateria
   c+=vec3(.6,.91,1.)*(1.48*rim+.73*exp(-abs(r-.73)*10.));
   c+=vec3(.98,.24,.91)*exp(-abs(r-.81)*33.);
   float alpha=(1.-smoothstep(.72,1.,r))*smoothstep(0.,.07,t)*(1.-smoothstep(.82,1.,t));
+  #ifdef EVAC_RIFT
+   c=c*vec3(1.12,.58,1.28)+vec3(.42,.035,.41)*rim;
+  #endif
   gl_FragColor=vec4(c,alpha);
  }`
 }));
@@ -1890,12 +2305,14 @@ function warpHud(){
  warpButton.style.setProperty?.('--charge',Math.round(360*(1-warpCool/WARP_CD))+'deg');
 }
 function resetWarp(){
+ document.body.classList.remove('eclipseEnd');
  entry=grace=warpCool=0;portal.visible=false;
  warpHud();
 }
-function warp(){
- if(state!=='play'||warpCool>0||entry>0)return;
- entry=ENTRY;warpCool=WARP_CD;warpHud();
+function warp(fracture=false){
+ if(state!=='play'||(warpCool>0&&!fracture)||entry>0)return;
+ if(horizon&&!fracture){H.chain=H.until=H.gateEnd=0;H.rift=false}
+ entry=ENTRY;if(!fracture)warpCool=WARP_CD;warpHud();
  jumpOrigin.copy(P);jumpDir.copy(F);
  portal.visible=true;portal.quaternion.copy(S.quaternion);
  portal.material.uniforms.phase.value=0;portal.scale.setScalar(.01);
@@ -1911,7 +2328,7 @@ function warp(){
 }
 function leaveWarp(){
  portal.visible=false;grace=GRACE;
- if(rush){
+ if(horizon)riftJumpEH();else if(rush){
   const d=Math.max(run.furthest,-P.z)+65;
   pathAt(d,P);
   pathAt(d+16,jumpVec).sub(P).normalize();
@@ -1924,7 +2341,7 @@ function leaveWarp(){
  }
  cursorAim.active=false;sv=0;shipPush.set(0,0,0);driftFactor=0;
  prevYaw=yaw;prevPitch=pitch;speed=minLevelSpd;orient();
- for(const o of obs){
+ if(!horizon)for(const o of obs){
   jumpVec.subVectors(o.p,P);
   const f=jumpVec.dot(F);
   if(f<-15||jumpVec.lengthSq()>(FAR*1.13)**2||
@@ -1958,7 +2375,7 @@ function pulse(isAuto=false){
  fieldFX.age.value=0;fieldFX.hitAge.value=2;
  pw.visible=true;pw.position.copy(P);pw.scale.setScalar(1);shake=Math.max(shake,isAuto?.45:.28);
  // Initial activation push for anything already inside the bubble
- for(let i=obs.length-1;i>=0;i--){
+ if(!horizon)for(let i=obs.length-1;i>=0;i--){
   const o=obs[i];
   tmp.subVectors(o.p,P);const d=tmp.length(),sr=o.r+SHIELD_R;
   if(d<sr){
@@ -2046,6 +2463,7 @@ function updateCursorAim(e){
  const dz=.08;
  cursorAim.nx=Math.abs(rawX)<dz?0:(rawX-Math.sign(rawX)*dz)/(1-dz);
  cursorAim.ny=Math.abs(rawY)<dz?0:(rawY-Math.sign(rawY)*dz)/(1-dz);
+ if(horizon&&!H.turn)H.input=Math.max(H.input,Math.abs(cursorAim.nx)+Math.abs(cursorAim.ny));
  cursorAim.active=true;
 }
 function moveStick(e){
@@ -2070,7 +2488,13 @@ cv.addEventListener('pointermove',e=>{
  if(e.pointerType==='mouse'&&e.pointerId!==sid)updateCursorAim(e);
  if(e.pointerId===sid)moveStick(e);
  else if(e.pointerId===lid){
-  yaw-=(e.clientX-lx)*.0045;pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-ly)*.0045));
+  if(horizon&&H.turn){
+   H.bias=Math.max(-.46,Math.min(.46,H.bias-(e.clientX-lx)*.0045));
+   H.tilt=Math.max(-.35,Math.min(.35,H.tilt-(e.clientY-ly)*.0045));
+  }else{
+   if(horizon&&entry<=0)H.input+=Math.hypot(e.clientX-lx,e.clientY-ly)*.0045;
+   yaw-=(e.clientX-lx)*.0045;pitch=Math.max(-1.3,Math.min(1.3,pitch-(e.clientY-ly)*.0045));
+  }
   lx=e.clientX;ly=e.clientY;
  }
 });
@@ -2297,6 +2721,7 @@ function refreshHangar(){
 }
 
 function renderAchModal(){
+ $('achModalCount').textContent=meta.unlocked.length+' / '+ACHIEVEMENTS.length+' Unlocked';
  const list=$('achList');
  list.innerHTML=ACHIEVEMENTS.map(a=>{
   const done=meta.unlocked.includes(a.id);
@@ -2321,6 +2746,414 @@ $('hPlume').addEventListener('click',()=>cycleItem(PLUMES,'plume'));
 $('hShield').addEventListener('click',()=>cycleItem(SHIELDS,'shield'));
 $('achBtn').addEventListener('click',()=>{renderAchModal();$('achModal').style.display='flex';});
 $('achClose').addEventListener('click',()=>{$('achModal').style.display='none';});
+// Sky rays use a world-space impact parameter. The disk has a direct image
+// and a folded secondary image compressed around the photon ring.
+// The last light is viewed from outside. A local affine tide lengthens the
+// hull along the radial axis and compresses both transverse axes.
+const reducedEH=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+function tremorEH(){
+ if(reducedEH||entry>0)return;
+ const t=time,k=clamp01((EH.inner-H.r)/(EH.inner-EH.core));
+ const amp=(.00068+.0074*k*k*k)*(1+.15*H.storm);
+ cam.rotation.x+=amp*(.72*Math.sin(t*41.3)+.28*Math.sin(t*69.7));
+ cam.rotation.y+=amp*(.68*Math.sin(t*34.8)+.32*Math.sin(t*53.1));
+ cam.rotation.z+=amp*.7*Math.sin(t*27.4);
+}
+let capture=null,film=null;
+const shotDuration=2.85;
+const easeEH=t=>{const k=clamp01(t);return k*k*(3-2*k)};
+function beginCapture(){
+ const radial=P.lengthSq()>1?P.clone().normalize():F.clone().negate();
+ const tangent=cam.position.clone().sub(P);
+ tangent.addScaledVector(radial,-tangent.dot(radial));
+ if(tangent.lengthSq()<.01)tangent.copy(Rt);
+ tangent.normalize();
+ capture={age:0,radial,eye:cam.position.clone(),aim:cam.quaternion.clone(),tangent,
+  tilt:cam.projectionMatrix.elements[8],angle:cam.fov,matrix:new THREE.Matrix4(),target:new THREE.Vector3()};
+ state='over';releaseControls();persistEH();
+ speed=pt=shake=0;H.flare=0;H.gateEnd=0;
+ pw.visible=portal.visible=false;S.visible=true;
+ $('race').hidden=true;$('slipTag').classList.remove('on');
+ document.body.classList.add('captured');
+ if(AC){
+  const t=AC.currentTime;
+  musicBus.gain.cancelScheduledValues(t);mf.frequency.cancelScheduledValues(t);
+  mf.frequency.setTargetAtTime(100,t,.33);musicBus.gain.setTargetAtTime(.001,t,.41);
+  aeg.gain.setTargetAtTime(0,t,.19);
+  noise(t,2.2,.38,'bandpass',2200,sfxBus,1.6,52);
+  osc('sine',151,t,2.35,.54,sfxBus,19);
+  osc('triangle',295,t,1.96,.115,sfxBus,28);
+ }
+}
+function resetCapture(){
+ if(!capture)return;
+ capture=null;S.matrixAutoUpdate=true;S.updateMatrix();
+ document.body.classList.remove('captured');rs();
+}
+function shotStep(dt){
+ if(document.hidden)return;
+ const c=capture;
+ c.age=Math.min(shotDuration,c.age+dt);
+ if(c.age>=shotDuration){
+  resetCapture();S.visible=false;
+  $('exitRace').hidden=false;document.body.classList.add('eclipseEnd');
+  finishEH(true);return;
+ }
+ const t=Math.min(c.age,1.65),N=c.radial;
+ const slow=1-Math.exp(-t*3.7);
+ const orbit=easeEH(t/1.24);
+ const tide=easeEH((t-.12)/1.44);
+ const length=1+tide*(reducedEH?1.5:4.4),width=1/Math.sqrt(length);
+ // Approach the horizon asymptotically as seen by the receding camera.
+ P.copy(N).multiplyScalar(EH.core+.32+1.1*(1-slow));
+ const x=N.x,y=N.y,z=N.z,d=length-width;
+ c.matrix.set(width+d*x*x,d*x*y,d*x*z,0, d*y*x,width+d*y*y,d*y*z,0,
+  d*z*x,d*z*y,width+d*z*z,0, 0,0,0,1);
+ S.matrixAutoUpdate=false;
+ S.matrix.makeRotationFromQuaternion(S.quaternion).premultiply(c.matrix).setPosition(P);
+ S.matrixWorldNeedsUpdate=true;
+ const side=(reducedEH?8:16)*orbit;
+ cam.position.copy(c.eye).lerp(c.target.copy(P).addScaledVector(N,13+7*orbit).addScaledVector(c.tangent,side),orbit);
+ cam.lookAt(P);cam.quaternion.slerp(c.aim,1-easeEH(t/.57));
+ cam.fov=c.angle+(54-c.angle)*orbit;cam.updateProjectionMatrix();
+ skyDome.position.copy(cam.position);
+}
+function initFilm(){
+ const surface=new THREE.WebGLRenderTarget(1,1,{depthBuffer:true,stencilBuffer:false});
+ const fx=new THREE.ShaderMaterial({
+  depthTest:false,depthWrite:false,
+  uniforms:{frame:{value:surface.texture},age:{value:0}},
+  vertexShader:`varying vec2 uvFilm;void main(){uvFilm=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+  fragmentShader:`varying vec2 uvFilm;uniform sampler2D frame;uniform float age;
+  void main(){
+    vec2 p=uvFilm-.5;
+    float shift=smoothstep(.03,1.65,age);
+    float tail=shift*.052;
+    vec3 c=texture2D(frame,uvFilm).rgb;
+    vec3 ghost=texture2D(frame,.5+p*(1.-tail)).rgb;
+    float light=dot(c,vec3(.32,.46,.22));
+    float warm=dot(ghost,vec3(.32,.46,.22));
+    vec3 crimson=vec3(1.55*light+.45*warm,.14*light*light,.023*light);
+    c=mix(c,crimson,shift);
+    c*=1.-shift*smoothstep(.12,.7,length(p))*.88;
+    c*=1.-smoothstep(1.74,2.78,age);
+    gl_FragColor=vec4(c,1.);
+  }`
+ });
+ const screen=new THREE.Scene(),camera=new THREE.Camera();
+ const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),fx);quad.frustumCulled=false;screen.add(quad);
+ return {surface,screen,camera,fx};
+}
+function presentEH(){
+ if(!capture){renderer.render(scene,cam);return}
+ if(!film)film=initFilm();
+ const {surface,screen,camera,fx}=film;
+ const scale=Math.min(1,1250/Math.max(cv.width,cv.height));
+ surface.setSize(Math.max(1,Math.round(cv.width*scale)),Math.max(1,Math.round(cv.height*scale)));
+ fx.uniforms.age.value=capture.age;
+ renderer.setRenderTarget(surface);renderer.render(scene,cam);
+ renderer.setRenderTarget(null);renderer.render(screen,camera);
+}
+
+const lens=new THREE.ShaderMaterial({depthWrite:false,depthTest:false,side:THREE.BackSide,
+ uniforms:{texel:{value:noiseMap},eye:{value:new THREE.Vector3()},clock:{value:0},heat:{value:0},surge:{value:0},detail:{value:1}},
+ vertexShader:skyMat.vertexShader,
+ fragmentShader:`
+ varying vec3 ray;
+ uniform sampler2D texel;
+ uniform vec3 eye;
+ uniform float clock,heat,surge,detail;
+ float n(vec2 p){return texture2D(texel,p/256.).r;}
+ float star(vec2 p){
+  vec2 cell=floor(p);float h=fract(sin(dot(mod(cell,317.),vec2(41.57,73.23)))*4317.);
+  vec2 f=fract(p)-.5;
+  return smoothstep(.948,1.,h)*exp(-dot(f,f)*95.);
+ }
+ vec3 fire(float r,float a,float fade){
+  float k=max(.1,r);
+  float rot=a-clock*(.57+.22*heat)/pow(k,1.55);
+  vec2 p=vec2(r*19.,rot*2.4);
+  float grain=n(p)+.5*n(p*vec2(2.51,3.6));
+  if(detail>.5)grain+=.24*n(p*vec2(4.7,4.));
+  float lines=.75+.25*sin(r*69.+grain*4.+a*2.);
+  float intensity=(.14+grain*grain*lines*1.9)*fade;
+  vec3 tint=mix(vec3(1.2,.157,.045),vec3(1.68,.93,.53),exp(-abs(r-1.14)*2.7));
+  return tint*intensity*(.82+.33*cos(a+.6));
+ }
+ void main(){
+  vec3 d=normalize(ray),c=eye/60.,u=normalize(-c);
+  float along=dot(d,u),b=length(cross(c,d)),t=clock;
+  vec3 N=normalize(vec3(.16,1.,-.075));
+  vec3 R=normalize(cross(u,N)+vec3(.0001)),U=cross(R,u);
+  vec2 p=vec2(dot(d,R),dot(d,U))*length(c);
+  float a=atan(p.y,p.x+.0001),front=smoothstep(.0,.18,along);
+  float ring=abs(b-1.);
+  float bend=front*(.46/(.32+ring)+.13/(.16+b));
+  vec3 l=normalize(d-u*bend*.43+cross(d,u)*bend*.39);
+  vec2 v=vec2(atan(l.x,l.z),asin(clamp(l.y,-1.,1.)));
+  float f=n(v*7.+n(v*13.)*2.);
+  float veil=exp(-abs(l.y+.34*l.x+.38*l.z+.22*f)*6.);
+  float gas=f*n(v*16.+f*4.);
+  // Rippling optical compression around the engines at high gravity.
+  vec3 localRay=mat3(viewMatrix)*d;
+  vec2 lensUV=localRay.xy+vec2(0.,.13);
+  float echo=length(lensUV);
+  v+=lensUV*heat*exp(-9.*abs(echo-.24))*.14*sin(echo*45.-clock*9.);
+  vec3 col=vec3(.007,.009,.033)+vec3(.115,.048,.33)*gas;
+  col+=mix(vec3(.57,.074,.21),vec3(.08,.43,.71),.5+.5*l.x)*veil*gas;
+  col+=vec3(.72,.89,1.)*(star(v*99.)+.52*star(v*173.));
+  if(front>0.){
+   float split=.011+.019*heat;
+   float beam=exp(-ring*6.);
+   float arcR=1.+max(0.,b-1.)*(2.7+1.3*abs(sin(a)));
+   col+=front*fire(arcR,a,exp(-ring*4.6))*(.59+.74*abs(sin(a)));
+   col+=front*vec3(1.,.5,.17)*(.55*beam+.09*exp(-ring*1.3));
+   col+=front*vec3(exp(-abs(b-1.-split)*78.),exp(-ring*94.),exp(-abs(b-1.+split)*97.))*1.52;
+   col*=1.-front*(1.-smoothstep(.966,1.,b));
+  }
+  float side=dot(c,N),inc=dot(d,N);
+  float dist=-side/(abs(inc)<.0001?.0001:inc);
+  vec3 pt=c+d*dist;float r=length(pt);
+  if(dist>0.&&r>1.04&&r<4.65&&(along<=0.||b>1.||dist<dot(-c,d))){
+   float w=smoothstep(1.04,1.21,r)*(1.-smoothstep(1.6,4.65,r));
+   w*=smoothstep(.02,.28,dist);
+   float az=atan(pt.z,pt.x);
+   col=col*(1.-.55*w)+fire(r,az,w)*.84;
+  }
+  float slope=abs(inc);
+  col+=vec3(1.,.22,.057)*exp(-slope*30.)*.21*exp(-abs(side)*.8);
+
+  col+=vec3(.15,.012,.008)*heat*heat*(.65+.35*sin(clock*9.));
+  col+=vec3(.13,.37,.78)*surge*pow(max(0.,n(v*vec2(183.,8.)+t*4.)),5.);
+  gl_FragColor=vec4(1.-exp(-col*1.38),1.);
+ }`});
+const plasmaTail=new THREE.BufferGeometry(),pathEH=new Float32Array(20*22*6),colorEH=new Float32Array(pathEH.length);
+for(let i=0;i<pathEH.length/3;i++){
+ const f=1.-(Math.floor(i/2)%22)/22;
+ colorEH.set([f,f*f*.52,f*f*.14],i*3);
+}
+plasmaTail.setAttribute('position',new THREE.BufferAttribute(pathEH,3));
+plasmaTail.setAttribute('color',new THREE.BufferAttribute(colorEH,3));
+const arcsEH=new THREE.LineSegments(plasmaTail,new THREE.LineBasicMaterial({vertexColors:true,blending:THREE.AdditiveBlending,transparent:true,opacity:.92,depthWrite:false}));
+arcsEH.frustumCulled=false;scene.add(arcsEH);
+const riftMesh=new THREE.Mesh(portal.geometry,portal.material.clone());
+riftMesh.material.depthTest=true;riftMesh.material.defines={EVAC_RIFT:1};riftMesh.scale.setScalar(12);scene.add(riftMesh);
+const veilEH=new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+ depthWrite:false,depthTest:false,blending:THREE.AdditiveBlending,transparent:true,
+ uniforms:{phase:{value:0},heat:{value:0},flash:{value:0},jump:{value:0},ratio:{value:1},pan:{value:0}},
+ vertexShader:`varying vec2 xy;void main(){xy=position.xy;gl_Position=vec4(xy,0.,1.);}`,
+ fragmentShader:`varying vec2 xy;uniform float phase,heat,flash,jump,ratio,pan;
+ void main(){
+  vec2 v=vec2((xy.x+pan)*ratio,xy.y+.15);float r=length(v),a=atan(v.y,v.x+.001);
+  float s=1./(.16+r);
+  float rays=pow(.5+.5*sin(a*83.+4.*sin(a*13.+phase)+s*3.),8.);
+  float tunnel=pow(.5+.5*sin(s*21.+a*5.+phase*35.),4.);
+  float rim=pow(min(1.,length(xy)*.8),3.);
+  vec3 hue=mix(vec3(.29,.055,1.),vec3(.04,.76,1.),.5+.5*sin(7.*a+s*5.));
+  vec3 col=hue*(rays+tunnel*.45)*jump+vec3(.28,.76,1.)*(.18+rays)*flash*rim;
+  col+=vec3(1.,.09,.03)*heat*heat*rim*(.36+.11*sin(phase*12.));
+  float wave=exp(-abs(r-.245-.019*sin(a*4.+phase*8.))*49.);
+  col+=mix(vec3(.2,.67,1.),vec3(1.,.24,.06),heat)*heat*wave*(.15+.13*sin(phase*5.+a*3.));
+  gl_FragColor=vec4(col,1.);
+ }`}));
+veilEH.frustumCulled=false;veilEH.renderOrder=96;scene.add(veilEH);
+// The tow craft reuse the pod mesh and glow map. Tracking marks are projected
+// through the same off-axis portrait camera as the scenery.
+const rescueRig=new THREE.Group();
+scene.add(rescueRig);
+function podModel(){
+ const g=new THREE.Group(),hull=new THREE.MeshPhongMaterial({color:0xd7fffa,emissive:0x24415a,shininess:85,flatShading:true});
+ const lit=new THREE.MeshBasicMaterial({color:0x50ffbb,fog:false});
+ const glass=new THREE.MeshPhongMaterial({color:0x132446,emissive:0x081535,shininess:100});
+ function part(geo,mat,x,y,z){
+  const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m;
+ }
+ part(new THREE.CylinderGeometry(.62,.72,1.68,8),hull,0,0,0);
+ part(new THREE.SphereGeometry(.62,10,6),glass,0,.73,0);
+ part(new THREE.CylinderGeometry(.75,.53,.42,8),glass,0,-1,0);
+ for(const y of [-.77,.67])part(new THREE.CylinderGeometry(.77,.77,.13,8),lit,0,y,0);
+ for(const z of [-.73,.73]){
+  part(new THREE.BoxGeometry(.22,.98,.11),lit,0,0,z);
+  part(new THREE.BoxGeometry(.82,.23,.12),lit,0,0,z);
+ }
+ const halo=glow(0x18ffad,5);halo.material.fog=false;g.add(halo);
+ return g;
+}
+const capsuleEH=podModel();
+const tethers=new THREE.BufferGeometry(),cord=new Float32Array(12);
+tethers.setAttribute('position',new THREE.BufferAttribute(cord,3));
+const cableEH=new THREE.LineSegments(tethers,new THREE.LineBasicMaterial({color:0x5bffd9,transparent:true,opacity:.68,depthWrite:false,fog:false}));
+cableEH.frustumCulled=false;rescueRig.add(cableEH);
+const socketsEH=[];
+// Distant traffic uses sprites. Only close pods draw the hull. One buffer
+// carries the fading wakes for all bands, sampled behind the live position.
+const trailN=14,trailSize=podsEH.length*trailN*6;
+const trailData=new Float32Array(trailSize),trailColors=new Float32Array(trailSize);
+for(let i=0;i<trailSize;i+=3){
+ const t=1-(Math.floor(i/6)%trailN+(i/3)%2)/trailN;
+ trailColors[i]=.09*t;trailColors[i+1]=.93*t;trailColors[i+2]=.57*t;
+}
+const podWakes=new THREE.BufferGeometry();
+podWakes.setAttribute('position',new THREE.BufferAttribute(trailData,3));
+podWakes.setAttribute('color',new THREE.BufferAttribute(trailColors,3));
+const mintWake=new THREE.LineSegments(podWakes,new THREE.LineBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+mintWake.frustumCulled=false;rescueRig.add(mintWake);
+const beaconMap=tex(c=>{
+ const g=c.createRadialGradient(128,128,0,128,128,125);
+ g.addColorStop(0,'white');g.addColorStop(.17,'#97ffdf');g.addColorStop(.21,'#2effa7');
+ g.addColorStop(.4,'#09ff9299');g.addColorStop(1,'#08ff9900');
+ c.fillStyle=g;c.fillRect(0,0,256,256);
+});
+const podFlare=new THREE.SpriteMaterial({map:beaconMap,fog:false,depthWrite:false,transparent:true});
+for(const o of podsEH){
+ o.mesh=capsuleEH.clone();rescueRig.add(o.mesh);
+ o.halo=new THREE.Sprite(podFlare);rescueRig.add(o.halo);
+}
+for(let i=0;i<2;i++){
+ const tow=capsuleEH.clone();socketsEH.push(tow);rescueRig.add(tow);
+}
+const tagEH=$('tagEH');
+function markEH(h,point,extract){
+ const dist=point.distanceTo(P);
+ leadEH.copy(point).project(cam);
+ const x=(leadEH.x*.5+.5)*innerWidth,y=(.5-leadEH.y*.5)*innerHeight;
+ if(leadEH.z>1||!Number.isFinite(x+y))return;
+ const l=Math.max(49,Math.min(innerWidth-49,x)),t=Math.max(Math.min(222,innerHeight*.44),Math.min(innerHeight*.78,y));
+ const edge=Math.abs(l-x)+Math.abs(t-y)>6;
+ beaconEH.hidden=false;
+ beaconEH.className=(extract?'violet ':'')+(edge?'edge':'');
+ beaconEH.style.transform='translate('+Math.round(l)+'px,'+Math.round(t)+'px)';
+ beaconEH.style.setProperty('--angle',(edge?Math.atan2(y-t,x-l):0)+'rad');
+ const label=(extract?'EVAC ':h.focus.deep?'DEEP ':'POD ')+Math.ceil(dist);
+ if(h.marker!==label){tagEH.textContent=label;h.marker=label}
+}
+function drawRescue(h){
+ rescueRig.visible=true;cam.updateMatrixWorld();
+ let best=null,rank=Infinity,k=0;
+ const evacuating=h.gateEnd>time&&h.tow;
+ for(const o of podsEH){
+  const m=o.mesh;
+  m.visible=o.halo.visible=false;
+  if(!o.live||h.tow===2||entry)continue;
+  const dist2=o.p.distanceToSquared(P);
+  if(dist2>390*390)continue;
+  const front=leadEH.subVectors(o.p,P).dot(F);
+  if(front<0)continue;
+  const line=leadEH.subVectors(o.p,cam.position);
+  const along=clamp01(-line.dot(cam.position)/Math.max(1,line.lengthSq()));
+  if(line.multiplyScalar(along).add(cam.position).lengthSq()<EH.core*EH.core)continue;
+  const dist=Math.max(1,Math.sqrt(dist2));
+  // Keep the HUD on a visible pod, with a small bias against flicker.
+  // It reports present position and range only. Nothing here steers the ship.
+  leadEH.copy(o.p).project(cam);
+  const visible=Math.abs(leadEH.x)<.94&&Math.abs(leadEH.y)<.75;
+  const score=dist*(1+.95*(1-front/dist))*(h.focus===o ? .75 : 1)+(visible?0:305);
+  if(score<rank&&front>.29*dist){best=o;rank=score}
+  if(!visible&&(Math.abs(leadEH.x)>1.24||Math.abs(leadEH.y)>1.25))continue;
+  if(dist<105){
+   m.visible=true;m.position.copy(o.p);m.rotation.set(.19,o.angle+time*.81,.34*Math.sin(time*1.4+o.id));
+   m.scale.setScalar(2.1);
+  }
+  o.halo.visible=true;o.halo.position.copy(o.p);
+  o.halo.scale.setScalar(dist<105?7:Math.min(24,dist*.10));
+  const delta=o.rate*(1+.22*h.storm)*1.03/trailN;
+  const c=Math.cos(delta),s=Math.sin(delta);
+  let a=o.radius*Math.cos(o.angle),b=o.radius*Math.sin(o.angle);
+  leadEH.copy(o.p);
+  for(let j=0;j<trailN;j++){
+   leadEH.toArray(trailData,k);
+   const next=c*a+s*b;b=c*b-s*a;a=next;
+   leadEH.copy(o.u).multiplyScalar(a).addScaledVector(o.v,b).toArray(trailData,k+3);k+=6;
+  }
+ }
+ podWakes.setDrawRange(0,k/3);podWakes.attributes.position.needsUpdate=true;
+ h.focus=best;
+ if(state==='play'&&!entry&&!h.turn){
+  if(evacuating)markEH(h,h.gate,true);
+  else if(best)markEH(h,best.p,false);
+ }
+ const eject=entry&&h.rift?easeEH((1-entry/ENTRY)*1.32):0;
+ for(let i=0;i<2;i++){
+  const tow=socketsEH[i];tow.visible=i<h.tow;
+  if(!tow.visible)continue;
+  const s=i?1:-1,lock=easeEH((time-h.taken[i])/.45);
+  const pt=tow.position;
+  pt.copy(P).addScaledVector(Rt,s*(2.33+.12*Math.sin(time*4))*(1-eject)).addScaledVector(Up,-.29+.13*Math.cos(time*4+i)).addScaledVector(F,-2.3+13*eject);
+  pt.lerp(h.from[i],1-lock);
+  tow.scale.setScalar((.39+1.68*(1-lock))*(1-eject));
+  tow.quaternion.copy(S.quaternion);tow.rotateZ(s*.28);tow.rotateY(.32*Math.sin(time*3));
+  leadEH.copy(P).addScaledVector(Rt,s*1.07).addScaledVector(F,-.7).toArray(cord,6*i);
+  pt.toArray(cord,6*i+3);
+ }
+ cableEH.visible=h.tow>0&&eject<.4;
+ tethers.setDrawRange(0,h.tow*2);tethers.attributes.position.needsUpdate=true;
+}
+
+const fullDPR=Math.min(devicePixelRatio||1,1.75);
+let dprEH=fullDPR,previousEH=false,lastEH=0,slowEH=0;
+function renderEH(home,t){
+ const h=H,live=horizon&&!home&&h;
+ rescueRig.visible=false;beaconEH.hidden=true;
+ if(previousEH!==horizon){
+  previousEH=horizon;dprEH=horizon?Math.min(fullDPR,innerWidth<780?1.25:1.5):fullDPR;
+  renderer.setPixelRatio(dprEH);rs();lastEH=0;slowEH=0;
+ }
+ skyDome.material=horizon?lens:skyMat;stars.visible=!horizon;
+ arcsEH.visible=veilEH.visible=!!live;riftMesh.visible=false;
+ if(!horizon)return;
+ yard.visible=false;
+ const u=lens.uniforms;
+ u.eye.value.copy(cam.position);
+ if(home)u.eye.value.set(innerWidth<innerHeight?25:101,58,267);
+ u.clock.value=home?t:time;
+ u.heat.value=live?h.g:0;u.surge.value=live?h.flare:0;
+ if(!live)return;
+ if(capture){
+  cam.projectionMatrix.elements[8]=capture.tilt*(1-easeEH(capture.age/.8));
+  u.clock.value=time+.28*(1-Math.exp(-3*Math.min(1.65,capture.age)));u.heat.value=1-easeEH(capture.age/.85);
+  dust.visible=veilEH.visible=arcsEH.visible=false;
+  for(const o of obs)o.m.visible=false;
+  return;
+ }
+ if(state==='play'&&lastEH&&t-lastEH>.027)slowEH++;else slowEH=Math.max(0,slowEH-1);
+ lastEH=t;
+ if(slowEH>35&&dprEH>.81){dprEH=Math.max(.8,dprEH-.25);renderer.setPixelRatio(dprEH);slowEH=0}
+ u.detail.value=dprEH<1?0:1;
+ const target=(cam.aspect<1?85:68)+Math.min(16,h.flare*12);
+ if(Math.abs(cam.fov-target)>.08){cam.fov=target;cam.updateProjectionMatrix()}
+ if(cam.aspect<1){
+  // Pan gently toward the well on a narrow display without changing flight.
+  const side=guide.copy(P).normalize().dot(Rt);
+  cam.projectionMatrix.elements[8]=-side*.36;
+ }
+ const z=veilEH.material.uniforms;
+ z.phase.value=time;z.heat.value=h.g;z.flash.value=h.flare;z.ratio.value=cam.aspect;z.pan.value=cam.projectionMatrix.elements[8];
+ z.jump.value=entry?Math.sin(Math.PI*entry/ENTRY):0;
+ if(state!=='over')drawRescue(h);
+ if(h.gateEnd>time&&state!=='over'){
+  riftMesh.scale.setScalar(h.tow?21:12);
+  riftMesh.position.copy(h.gate);riftMesh.quaternion.copy(cam.quaternion);
+  riftMesh.visible=true;riftMesh.material.uniforms.phase.value=.36+.17*Math.sin(time*5.);
+ }
+ let k=0;
+ for(let i=0;i<obs.length;i++){
+  const o=obs[i];
+  o.m.visible=o.live&&o.cool<=time;
+  if(!o.m.visible)continue;
+  guide.subVectors(o.p,cam.position);
+  const q=clamp01(-guide.dot(cam.position)/Math.max(.01,guide.lengthSq()));
+  if(guide.multiplyScalar(q).add(cam.position).lengthSq()<3600){o.m.visible=false;continue}
+  if(!o.plasma)continue;
+  const step=Math.sign(o.rate)*.018;
+  for(let j=0;j<22;j++){
+   orbitPos(o,step*j,guide).toArray(pathEH,k);
+   orbitPos(o,step*(j+1),guide).toArray(pathEH,k+3);k+=6;
+  }
+ }
+ plasmaTail.setDrawRange(0,k/3);plasmaTail.attributes.position.needsUpdate=true;
+ hudEH();
+}
+
 refreshHangar();menu();
 
 orient();obs.forEach(o=>place(o,true));for(let i=0;i<DN;i++)placeDust(i);snapCam();
@@ -2366,6 +3199,7 @@ function drawView(now){
  for(const o of obs)o.m.visible=!home;
  dust.visible=!home;
  vista(home,tall,t);skyDome.position.copy(cam.position);apronLight.intensity=home?.72:.44+.12*Math.min(1,speed/120);backLight.intensity=home?.8:drafting?1.16:.82;
+ renderEH(home,t);
  flare.visible=shock.visible=!home&&et>=0&&et<.72;
  if(flare.visible){
   flare.position.copy(ball.position);shock.position.copy(ball.position);
@@ -2389,7 +3223,7 @@ function drawView(now){
 }
 
 let last=performance.now();
-(function tick(now){requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000)||0;last=now;if(state!=="ready")update(dt);drawView(now);renderer.render(scene,cam);})(last);
+(function tick(now){requestAnimationFrame(tick);const dt=Math.min(capture ? .25 : .05,(now-last)/1000)||0;last=now;if(state!=="ready")update(dt);drawView(now);presentEH();})(last);
 })();
 </script>
 </body>
